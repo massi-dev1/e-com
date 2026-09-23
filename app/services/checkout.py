@@ -1,0 +1,1 @@
+"""Atomic checkout workflow."""
