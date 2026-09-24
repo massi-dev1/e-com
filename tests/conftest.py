@@ -4,5 +4,5 @@ import os
 
 os.environ.setdefault(
     "DATABASE_URL",
-    "postgresql+asyncpg://postgres:postgres@localhost:5432/ecommerce_test",
+    "postgresql+psycopg://postgres:postgres@localhost:5432/ecomdb_test",
 )
