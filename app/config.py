@@ -3,8 +3,13 @@ from typing import Literal
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-
-ProviderMode = Literal["disabled", "test", "manual", "sandbox", "live"]
+ProviderMode = Literal[
+    "disabled",
+    "test",
+    "manual",
+    "sandbox",
+    "live",
+]
 
 
 class Settings(BaseSettings):
