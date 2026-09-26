@@ -56,5 +56,7 @@ if context.is_offline_mode():
     run_migrations_offline()
 else:
     if sys.platform == "win32":
-        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-    asyncio.run(run_migrations_online())
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+            runner.run(run_migrations_online())
+    else:
+        asyncio.run(run_migrations_online())

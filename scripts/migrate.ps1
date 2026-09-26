@@ -1,1 +1,1 @@
-alembic upgrade head
+uv run alembic upgrade head

@@ -9,10 +9,9 @@ from sqlalchemy.ext.asyncio import (
 
 from .config import settings
 
-
 engine = create_async_engine(
     settings.database_url,
-    echo=True,  # Set to False in production
+    echo=settings.sql_logging,
     pool_pre_ping=True,
 )
 
@@ -33,5 +32,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             await session.rollback()
             raise
 
-
+async def dispose_engine() -> None:
+    """Close all pooled database connections during application shutdown."""
+    await engine.dispose()
 

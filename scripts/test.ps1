@@ -1,1 +1,1 @@
-pytest
+uv run --extra dev pytest

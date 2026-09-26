@@ -1,1 +1,1 @@
-# Start the local development services and application processes here.
+uv run python -m app.run
