@@ -5,13 +5,14 @@ import os
 import re
 import sys
 from collections.abc import AsyncIterator, Iterator
+from datetime import datetime, timedelta
 
 import pytest
 import pytest_asyncio
 from alembic import command
 from alembic.config import Config
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -85,3 +86,39 @@ async def db_session(migrated_test_database: None) -> AsyncIterator[AsyncSession
         finally:
             await session.close()
             await transaction.rollback()
+
+
+@pytest.fixture
+def open_financial_period():
+    async def ensure_open_period(session: AsyncSession, at: datetime):
+        from app.models.governance import FinancialPeriod
+
+        period = await session.scalar(
+            select(FinancialPeriod).where(
+                FinancialPeriod.period_start <= at,
+                FinancialPeriod.period_end > at,
+            )
+        )
+        if period is None:
+            previous_end = await session.scalar(
+                select(func.max(FinancialPeriod.period_end)).where(
+                    FinancialPeriod.period_end <= at
+                )
+            )
+            next_start = await session.scalar(
+                select(func.min(FinancialPeriod.period_start)).where(
+                    FinancialPeriod.period_start > at
+                )
+            )
+            period = FinancialPeriod(
+                period_start=previous_end or at - timedelta(days=1),
+                period_end=next_start or at + timedelta(days=1),
+                state="OPEN",
+            )
+            session.add(period)
+        else:
+            period.state = "OPEN"
+        await session.flush()
+        return period
+
+    return ensure_open_period

@@ -25,6 +25,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -105,6 +106,16 @@ class JournalEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint(
             "state IN ('DRAFT', 'POSTED', 'REVERSED')",
             name="state_allowed",
+        ),
+        CheckConstraint(
+            "reversal_of_entry_id IS NULL OR reversal_of_entry_id <> id",
+            name="not_self_reversal",
+        ),
+        Index(
+            "uq_journal_entries_single_reversal",
+            "reversal_of_entry_id",
+            unique=True,
+            postgresql_where=text("reversal_of_entry_id IS NOT NULL"),
         ),
         Index("ix_journal_entries_effective", "effective_at", "id"),
     )
@@ -755,6 +766,21 @@ class Expense(MutableMixin, Base):
     __tablename__ = "expenses"
     __table_args__ = (
         currency_check(),
+        CheckConstraint("amount_minor >= 0", name="amount_nonnegative"),
+        CheckConstraint("tax_minor >= 0", name="tax_nonnegative"),
+        CheckConstraint(
+            "tax_recoverable_minor IS NULL OR "
+            "(tax_recoverable_minor >= 0 AND tax_recoverable_minor <= tax_minor)",
+            name="tax_recoverable_within_tax",
+        ),
+        CheckConstraint(
+            "actual_state IN ('ACTUAL', 'ESTIMATED')",
+            name="actual_state_allowed",
+        ),
+        CheckConstraint(
+            "period_start IS NULL OR period_end IS NULL OR period_end > period_start",
+            name="period_ordered",
+        ),
         Index(
             "uq_expenses_actual_source",
             "source_type", "source_ref",
@@ -769,6 +795,9 @@ class Expense(MutableMixin, Base):
     amount_minor: Mapped[int] = money_column("amount_minor")
     tax_minor: Mapped[int] = mapped_column(
         BigInteger, nullable=False, server_default="0",
+    )
+    tax_recoverable_minor: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True,
     )
     currency: Mapped[str] = currency_column()
     period_start: Mapped[datetime | None] = mapped_column(

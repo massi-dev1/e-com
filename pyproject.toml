@@ -22,6 +22,8 @@ dependencies = [
     "redis",
     "sqlalchemy[asyncio]",
     "uvicorn[standard]",
+    "email-validator>=2.3.0",
+    "phonenumbers>=9.0.40",
 ]
 
 [project.optional-dependencies]

@@ -476,6 +476,7 @@ class VerificationChallenge(MutableMixin, Base):
     bound_subject_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     bound_session_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     bound_checkout_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    request_ip_hash: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     verifier: Mapped[str] = mapped_column(String, nullable=False)
     attempts: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="0",
@@ -512,6 +513,8 @@ class VerificationProof(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     purpose: Mapped[str] = mapped_column(String, nullable=False)
     bound_subject_type: Mapped[str | None] = mapped_column(String, nullable=True)
     bound_subject_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    bound_session_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    bound_checkout_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False,
     )

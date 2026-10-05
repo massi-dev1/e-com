@@ -21,6 +21,26 @@ def test_health_live_has_request_and_security_headers() -> None:
     assert response.headers["X-Request-ID"] != "not-safe"
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Content-Security-Policy"] == (
+        "default-src 'none'; frame-ancestors 'none'"
+    )
+
+
+def test_swagger_docs_allow_required_assets_and_openapi_schema() -> None:
+    client = TestClient(app)
+
+    docs_response = client.get("/docs")
+    assert docs_response.status_code == 200
+    assert "https://cdn.jsdelivr.net" in docs_response.headers["Content-Security-Policy"]
+    assert "'unsafe-inline'" in docs_response.headers["Content-Security-Policy"]
+    assert "url: '/openapi.json'" in docs_response.text
+
+    schema_response = client.get("/openapi.json")
+    assert schema_response.status_code == 200
+    assert schema_response.json()["openapi"]
+    assert schema_response.headers["Content-Security-Policy"] == (
+        "default-src 'none'; frame-ancestors 'none'"
+    )
 
 
 def test_health_live_does_not_touch_database(monkeypatch) -> None:
@@ -53,5 +73,6 @@ def test_health_ready_returns_coarse_503(monkeypatch) -> None:
     response = TestClient(app).get("/health/ready")
 
     assert response.status_code == 503
-    assert response.json() == {"status": "unavailable"}
+    assert response.json()["code"] == "DEPENDENCY_UNAVAILABLE"
+    assert response.json()["retryable"] is True
     assert "private database detail" not in response.text

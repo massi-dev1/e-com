@@ -1,1 +1,1 @@
-uv run alembic upgrade head
+python -m alembic upgrade head

@@ -98,11 +98,19 @@ async def claim_idempotency(
             status.HTTP_409_CONFLICT,
         )
 
+    if existing.state in {"FAILED", "EXPIRED"}:
+        existing.state = "IN_PROGRESS"
+        existing.response_status = None
+        existing.response_body_ref = None
+        existing.business_result_type = None
+        existing.business_result_id = None
+        existing.expires_at = now + MINIMUM_REPLAY_WINDOW
+        await session.flush()
+        return IdempotencyClaim(ClaimDisposition.ACQUIRED, existing)
+
     disposition = {
         "COMPLETED": ClaimDisposition.REPLAY,
         "IN_PROGRESS": ClaimDisposition.IN_PROGRESS,
-        "FAILED": ClaimDisposition.FAILED,
-        "EXPIRED": ClaimDisposition.FAILED,
     }[existing.state]
     return IdempotencyClaim(disposition, existing)
 

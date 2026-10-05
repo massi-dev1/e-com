@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import secrets
+import uuid
 from typing import Any
 
 from argon2 import PasswordHasher
@@ -62,3 +63,50 @@ def session_cookie_options(*, secure: bool) -> dict[str, Any]:
         "samesite": "lax",
         "path": "/",
     }
+
+
+#otp
+def generate_otp() -> str:
+    """Generate the specification-required six-digit OTP."""
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def verification_digest(
+    secret: str,
+    challenge_id: uuid.UUID,
+    purpose: str,
+    supplied_secret: str,
+) -> str:
+    """HMAC prevents offline brute-force attacks against six-digit OTPs."""
+    message = f"{challenge_id}:{purpose}:{supplied_secret}".encode()
+    return hmac.new(
+        secret.encode(),
+        message,
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def protected_context_hash(secret: str, namespace: str, value: str) -> str:
+    """Create a non-reversible stable key for abuse limits and correlations."""
+    return hmac.new(
+        secret.encode(),
+        f"{namespace}:{value}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def verify_challenge_secret(
+    *,
+    secret: str,
+    challenge_id: uuid.UUID,
+    purpose: str,
+    supplied_secret: str,
+    expected_digest: str,
+) -> bool:
+    calculated = verification_digest(
+        secret,
+        challenge_id,
+        purpose,
+        supplied_secret,
+    )
+    return hmac.compare_digest(calculated, expected_digest)

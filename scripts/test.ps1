@@ -1,1 +1,1 @@
-uv run --extra dev pytest
+python -m pytest

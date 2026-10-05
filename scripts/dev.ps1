@@ -1,1 +1,1 @@
-uv run python -m app.run
+python -m app.run

@@ -20,6 +20,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -114,6 +115,12 @@ class ConfigurationVersion(MutableMixin, Base):
     __tablename__ = "configuration_versions"
     __table_args__ = (
         UniqueConstraint("family", "revision"),
+        Index(
+            "uq_configuration_versions_published_family",
+            "family",
+            unique=True,
+            postgresql_where=text("status = 'PUBLISHED'"),
+        ),
         CheckConstraint(
             "status IN ('DRAFT', 'VALIDATED', 'PUBLISHED', 'SUPERSEDED')",
             name="status_allowed",
@@ -171,6 +178,16 @@ class PolicyVersion(MutableMixin, Base):
         Index(
             "ix_policy_versions_kind_scope_effective",
             "kind", "effective_at",
+        ),
+        Index(
+            "uq_policy_versions_published_scope",
+            "kind",
+            "product_id",
+            "category_id",
+            "variant_id",
+            unique=True,
+            postgresql_where=text("status = 'PUBLISHED'"),
+            postgresql_nulls_not_distinct=True,
         ),
     )
 
