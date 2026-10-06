@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Request, Response, status
 
 from app.config import settings
-from app.dependencies import db_dependency, user_dependency
+from app.dependencies import db_dependency, get_current_user, user_dependency
 from app.errors import AppError, ErrorCode
 from app.integrations.messaging import message_sender
 from app.models.identity import Customer
@@ -121,6 +121,10 @@ async def request_otp(
     db: db_dependency,
 ) -> OTPChallengeResponse:
     verification_session_id = _verification_session(request, response)
+    current_user = None
+    session_token = request.cookies.get(settings.session_cookie_name)
+    if session_token:
+        current_user = await get_current_user(request, db, session_token)
     challenge = await identity.request_otp(
         db,
         purpose=body.purpose,
@@ -128,6 +132,8 @@ async def request_otp(
         destination=body.destination,
         sender=message_sender,
         bound_session_id=verification_session_id,
+        bound_subject_type="USER" if current_user else None,
+        bound_subject_id=current_user.id if current_user else None,
         request_ip_hash=_request_ip_hash(request),
     )
     return OTPChallengeResponse(

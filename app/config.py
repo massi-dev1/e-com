@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     allowed_hosts: str = "localhost,127.0.0.1,testserver"
     cookie_secure: bool = False
     session_cookie_name: str = "ecom_session"
+    guest_session_cookie_name: str = "ecom_guest"
+    guest_session_ttl_hours: int = 24
     session_ttl_hours: int = 24
     session_idle_hours: int = 8
     session_touch_interval_minutes: int = 5
@@ -80,5 +82,6 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
 
 settings = Settings()

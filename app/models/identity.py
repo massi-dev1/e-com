@@ -521,6 +521,10 @@ class VerificationProof(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     consumed_order_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("orders.id"), nullable=True,
     )
+    consumed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    consumed_purpose: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 # ---------------------------------------------------------------------------

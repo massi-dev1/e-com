@@ -93,9 +93,7 @@ class ManualCourierAdapter:
     async def quote(self, command: dict[str, Any]) -> dict[str, Any]:
         self._unsupported()
 
-    async def create_shipment(
-        self, command: dict[str, Any], operation_key: str
-    ) -> CourierResult:
+    async def create_shipment(self, command: dict[str, Any], operation_key: str) -> CourierResult:
         self._unsupported()
 
     async def find_shipment(self, external_ref: str) -> CourierResult | None:
@@ -110,9 +108,7 @@ class ManualCourierAdapter:
     async def get_tracking(self, external_ref: str) -> list[CourierResult]:
         self._unsupported()
 
-    async def parse_webhook(
-        self, payload: bytes, headers: dict[str, str]
-    ) -> CourierResult:
+    async def parse_webhook(self, payload: bytes, headers: dict[str, str]) -> CourierResult:
         self._unsupported()
 
     async def request_return(self, command: dict[str, Any]) -> CourierResult:
@@ -129,3 +125,34 @@ class ManualCourierAdapter:
 
     async def submit_claim(self, command: dict[str, Any]) -> CourierResult:
         self._unsupported()
+
+
+class TestCourierAdapter(ManualCourierAdapter):
+    """Deterministic adapter used to verify configuration without a live provider."""
+
+    def capabilities(self) -> CourierCapabilities:
+        return CourierCapabilities(rates=True, lookup=True, tracking_poll=True)
+
+    async def validate_credentials(self) -> dict[str, str]:
+        return {"mode": "test", "account": "verified"}
+
+    async def list_locations(self) -> list[dict[str, Any]]:
+        return []
+
+    async def quote(self, command: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "available": True,
+            "request_key": str(command.get("request_key", "test")),
+        }
+
+
+def courier_adapter(adapter_type: str) -> CourierAdapter:
+    if adapter_type == "manual":
+        return ManualCourierAdapter()
+    if adapter_type == "test":
+        return TestCourierAdapter()
+    raise AppError(
+        ErrorCode.DEPENDENCY_UNAVAILABLE,
+        "Live courier adapters are disabled until their contract is verified.",
+        503,
+    )

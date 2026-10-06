@@ -1,7 +1,6 @@
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
 
 from app.common import utcnow
 from app.models.finance import Account, JournalEntry, JournalLine

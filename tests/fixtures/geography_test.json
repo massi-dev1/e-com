@@ -1,0 +1,22 @@
+{
+  "source": "TEST_FIXTURE_NOT_FOR_PRODUCTION",
+  "version_code": "fixture-1",
+  "valid_from": "2026-01-01T00:00:00Z",
+  "published_at": "2026-01-01T00:00:00Z",
+  "wilayas": [
+    {
+      "stable_id": "test-wilaya",
+      "official_code": "T01",
+      "name_ar": "اختبار",
+      "name_fr": "Test",
+      "communes": [
+        {
+          "stable_id": "test-commune",
+          "official_code": "T0101",
+          "name_ar": "بلدية اختبار",
+          "name_fr": "Commune test"
+        }
+      ]
+    }
+  ]
+}

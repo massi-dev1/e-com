@@ -66,9 +66,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             headers["Content-Security-Policy"] = API_DOCS_CONTENT_SECURITY_POLICY
         return headers
 
-    async def dispatch(
-        self, request: Request, call_next: RequestResponseEndpoint
-    ) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         request_id = _safe_request_id(request.headers.get("X-Request-ID"))
         request.state.request_id = request_id
         started_at = time.perf_counter()
@@ -93,9 +91,9 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                 response.headers.setdefault(name, value)
             return response
 
-        if (
-            request.method in UNSAFE_METHODS
-            and request.cookies.get(settings.session_cookie_name)
+        if request.method in UNSAFE_METHODS and (
+            request.cookies.get(settings.session_cookie_name)
+            or request.cookies.get(settings.guest_session_cookie_name)
         ):
             cookie_token = request.cookies.get(settings.csrf_cookie_name)
             header_token = request.headers.get("X-CSRF-Token")

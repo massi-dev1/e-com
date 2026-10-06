@@ -476,6 +476,14 @@ class DeliveryRate(MutableMixin, Base):
             "kind <> 'COURIER_ESTIMATE' OR courier_account_id IS NOT NULL",
             name="courier_estimate_requires_account",
         ),
+        CheckConstraint(
+            "state IN ('DRAFT', 'PUBLISHED', 'DISABLED')",
+            name="state_allowed",
+        ),
+        CheckConstraint(
+            "cod_amount_minor >= 0 AND insurance_amount_minor >= 0",
+            name="components_nonnegative",
+        ),
         currency_check(),
     )
 
@@ -501,6 +509,66 @@ class DeliveryRate(MutableMixin, Base):
     )
     contract_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     source_ref: Mapped[str | None] = mapped_column(String, nullable=True)
+    state: Mapped[str] = mapped_column(String, nullable=False, server_default="DRAFT")
+    cod_amount_minor: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default="0",
+    )
+    insurance_amount_minor: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default="0",
+    )
+    is_fallback: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false",
+    )
+    promise_min_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    promise_max_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class ServiceabilityRule(MutableMixin, Base):
+    """Explicit published delivery eligibility; absence means unsupported."""
+
+    __tablename__ = "serviceability_rules"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('DRAFT', 'PUBLISHED', 'DISABLED')",
+            name="state_allowed",
+        ),
+        CheckConstraint(
+            "weight_min_grams IS NULL OR weight_min_grams >= 0",
+            name="weight_min",
+        ),
+        CheckConstraint(
+            "weight_max_grams IS NULL OR weight_max_grams > 0",
+            name="weight_max",
+        ),
+        CheckConstraint(
+            "weight_min_grams IS NULL OR weight_max_grams IS NULL OR "
+            "weight_max_grams > weight_min_grams",
+            name="weight_ordered",
+        ),
+    )
+
+    courier_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("courier_accounts.id"), nullable=True, index=True,
+    )
+    origin_area_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    destination_area_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, nullable=False, index=True,
+    )
+    delivery_method: Mapped[str] = mapped_column(String, nullable=False)
+    weight_min_grams: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    weight_max_grams: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cod_supported: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="true",
+    )
+    state: Mapped[str] = mapped_column(
+        String, nullable=False, server_default="DRAFT",
+    )
+    effective_from: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    effective_to: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
 
 
 class PickupPoint(MutableMixin, Base):
@@ -719,6 +787,7 @@ __all__ = [
     "OrderNote",
     "PickupPoint",
     "Shipment",
+    "ServiceabilityRule",
     "ShipmentEvent",
     "ShipmentItem",
     "Wilaya",

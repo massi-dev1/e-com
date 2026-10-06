@@ -43,6 +43,14 @@ class ExpenseDraft:
 
 
 @dataclass(frozen=True)
+class SettlementLineDraft:
+    component_type: str
+    component_ref: str | None
+    signed_amount_minor: int
+    currency: str
+
+
+@dataclass(frozen=True)
 class ContributionResult:
     contribution_status: Literal["COMPLETE", "INCOMPLETE"]
     missing_inputs: tuple[str, ...]
@@ -151,10 +159,7 @@ def allocate_largest_remainder(
     }
     residual = total_minor - sum(allocations.values())
     remainders = sorted(
-        (
-            (total_minor * weight % weight_total, item_id)
-            for item_id, weight in weighted_ids
-        ),
+        ((total_minor * weight % weight_total, item_id) for item_id, weight in weighted_ids),
         key=lambda item: (-item[0], item[1]),
     )
     for _, item_id in remainders[:residual]:
@@ -561,3 +566,188 @@ async def require_open_accounting_period(
     if period.state not in {"OPEN", "REOPENED"}:
         raise ValueError("accounting period is not open for postings")
     return period
+
+
+# Day 3 courier settlement primitives intentionally record only supplied,
+# evidenced amounts. They never derive cash collection from shipment state.
+async def record_cod_collection(
+    session: AsyncSession,
+    *,
+    shipment_id,
+    courier_account_id,
+    amount_minor: int,
+    currency: str,
+    collected_at: datetime,
+    provider_ref: str | None,
+    evidence_ref: str | None,
+):
+    from app.models.finance import CodCollection
+
+    if amount_minor <= 0 or not (provider_ref or evidence_ref):
+        raise ValueError("COD collection requires a positive evidenced amount")
+    row = CodCollection(
+        shipment_id=shipment_id,
+        courier_account_id=courier_account_id,
+        amount_minor=amount_minor,
+        currency=currency.upper(),
+        collected_at=collected_at,
+        provider_ref=provider_ref,
+        evidence_ref=evidence_ref,
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def record_courier_charge(
+    session: AsyncSession,
+    *,
+    courier_account_id,
+    shipment_id,
+    fee_type: str,
+    amount_minor: int,
+    tax_minor: int,
+    currency: str,
+    estimate_or_actual: str,
+    source_ref: str | None,
+    effective_at: datetime,
+):
+    from app.models.finance import CourierCharge
+
+    if amount_minor < 0 or tax_minor < 0:
+        raise ValueError("courier charge amounts cannot be negative")
+    if estimate_or_actual not in {"ESTIMATE", "ACTUAL"}:
+        raise ValueError("courier charge must be ESTIMATE or ACTUAL")
+    if estimate_or_actual == "ACTUAL" and not source_ref:
+        raise ValueError("actual courier charge requires a source reference")
+    row = CourierCharge(
+        courier_account_id=courier_account_id,
+        shipment_id=shipment_id,
+        fee_type=fee_type,
+        amount_minor=amount_minor,
+        tax_minor=tax_minor,
+        currency=currency.upper(),
+        estimate_or_actual=estimate_or_actual,
+        source_ref=source_ref,
+        effective_at=effective_at,
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def lock_refund_capacity(session: AsyncSession, *, obligation_id, requested_minor: int):
+    from sqlalchemy import func
+
+    from app.models.finance import RefundObligation, RefundPayment
+
+    if requested_minor <= 0:
+        raise ValueError("refund amount must be positive")
+    obligation = await session.scalar(
+        select(RefundObligation).where(RefundObligation.id == obligation_id).with_for_update()
+    )
+    if obligation is None:
+        raise ValueError("refund obligation was not found")
+    reserved = await session.scalar(
+        select(func.coalesce(func.sum(RefundPayment.amount_minor), 0)).where(
+            RefundPayment.refund_obligation_id == obligation.id,
+            RefundPayment.state.in_(["PENDING", "PROCESSING", "UNKNOWN_OUTCOME", "SUCCEEDED"]),
+        )
+    )
+    if int(reserved or 0) + requested_minor > obligation.approved_minor:
+        raise ValueError("refund execution would exceed approved capacity")
+    return obligation
+
+
+async def import_settlement_statement(
+    session: AsyncSession,
+    *,
+    courier_account_id,
+    statement_hash: str,
+    statement_ref: str | None,
+    period_start: datetime,
+    period_end: datetime,
+    lines: list[SettlementLineDraft],
+    import_metadata: dict | None = None,
+):
+    from app.models.finance import SettlementBatch, SettlementLine
+
+    if not statement_hash or period_end <= period_start or not lines:
+        raise ValueError("settlement statement identity, period and lines are required")
+    existing = await session.scalar(
+        select(SettlementBatch).where(
+            SettlementBatch.courier_account_id == courier_account_id,
+            SettlementBatch.statement_hash == statement_hash,
+        )
+    )
+    if existing is not None:
+        return existing
+    batch = SettlementBatch(
+        courier_account_id=courier_account_id,
+        statement_ref=statement_ref,
+        statement_hash=statement_hash,
+        period_start=period_start,
+        period_end=period_end,
+        state="IMPORTED",
+        import_metadata=import_metadata,
+    )
+    session.add(batch)
+    await session.flush()
+    identities: set[tuple[str, str | None]] = set()
+    for line in lines:
+        identity = (line.component_type, line.component_ref)
+        if identity in identities or line.signed_amount_minor == 0:
+            raise ValueError("settlement lines require unique non-zero component identities")
+        identities.add(identity)
+        session.add(
+            SettlementLine(
+                settlement_batch_id=batch.id,
+                component_type=line.component_type,
+                component_ref=line.component_ref,
+                signed_amount_minor=line.signed_amount_minor,
+                currency=line.currency.upper(),
+                match_state="UNMATCHED",
+            )
+        )
+    await session.flush()
+    return batch
+
+
+async def record_remittance(
+    session: AsyncSession,
+    *,
+    courier_account_id,
+    amount_minor: int,
+    currency: str,
+    received_at: datetime,
+    state: str,
+    bank_ref: str | None,
+    external_ref: str | None,
+):
+    from app.models.finance import Remittance
+
+    if amount_minor <= 0 or state not in {"EXPECTED", "CONFIRMED", "DISPUTED"}:
+        raise ValueError("remittance amount or state is invalid")
+    if state == "CONFIRMED" and not (bank_ref or external_ref):
+        raise ValueError("confirmed remittance requires external evidence")
+    row = Remittance(
+        courier_account_id=courier_account_id,
+        amount_minor=amount_minor,
+        currency=currency.upper(),
+        bank_ref=bank_ref,
+        external_ref=external_ref,
+        received_at=received_at,
+        state=state,
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+def settlement_discrepancy_identity(
+    *, courier_account_id, statement_hash: str, component_type: str, component_ref: str | None
+) -> str:
+    """Stable review identity; it never infers a missing money amount."""
+    return ":".join(
+        [str(courier_account_id), statement_hash, component_type, component_ref or "<none>"]
+    )

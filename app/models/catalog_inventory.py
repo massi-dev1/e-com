@@ -529,6 +529,7 @@ class CartLine(MutableMixin, Base):
     __table_args__ = (
         UniqueConstraint("cart_id", "variant_id"),
         CheckConstraint("quantity > 0", name="quantity_positive"),
+        CheckConstraint("state IN ('ACTIVE', 'REMOVED')", name="state_allowed"),
     )
 
     cart_id: Mapped[uuid.UUID] = mapped_column(
@@ -538,6 +539,7 @@ class CartLine(MutableMixin, Base):
         Uuid, ForeignKey("variants.id", ondelete="RESTRICT"), nullable=False,
     )
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    state: Mapped[str] = mapped_column(String, nullable=False, server_default="ACTIVE")
     cart: Mapped[Cart] = relationship("Cart", back_populates="lines")
     reservations: Mapped[list[Reservation]] = relationship(
         "Reservation", back_populates="cart_line", passive_deletes=True,
@@ -661,6 +663,11 @@ class CheckoutQuote(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     rate_versions: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     policy_versions: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     configuration_versions: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    line_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    delivery_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    request_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    courier_estimate_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    signature: Mapped[str] = mapped_column(String, nullable=False, default="")
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False,
     )

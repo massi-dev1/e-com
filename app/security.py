@@ -1,5 +1,6 @@
 """Password, opaque-token, CSRF, and cookie security primitives."""
 
+import base64
 import hashlib
 import hmac
 import secrets
@@ -65,7 +66,7 @@ def session_cookie_options(*, secure: bool) -> dict[str, Any]:
     }
 
 
-#otp
+# otp
 def generate_otp() -> str:
     """Generate the specification-required six-digit OTP."""
     return f"{secrets.randbelow(1_000_000):06d}"
@@ -93,6 +94,47 @@ def protected_context_hash(secret: str, namespace: str, value: str) -> str:
         f"{namespace}:{value}".encode(),
         hashlib.sha256,
     ).hexdigest()
+
+
+def seal_secret(secret: str, plaintext: str) -> str:
+    """Encrypt a small configuration secret and authenticate the ciphertext.
+
+    This intentionally uses only the deployment secret and Python's standard
+    library so courier credentials never need to be stored as plaintext.
+    """
+    nonce = secrets.token_bytes(16)
+    raw = plaintext.encode("utf-8")
+    key = hmac.new(secret.encode(), b"courier-credentials", hashlib.sha256).digest()
+    stream = bytearray()
+    counter = 0
+    while len(stream) < len(raw):
+        stream.extend(hmac.new(key, nonce + counter.to_bytes(4, "big"), hashlib.sha256).digest())
+        counter += 1
+    ciphertext = bytes(left ^ right for left, right in zip(raw, stream[: len(raw)], strict=True))
+    tag = hmac.new(key, nonce + ciphertext, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(nonce + ciphertext + tag).decode("ascii")
+
+
+def unseal_secret(secret: str, value: str) -> str:
+    try:
+        packed = base64.urlsafe_b64decode(value.encode("ascii"))
+    except (ValueError, UnicodeError) as exc:
+        raise ValueError("invalid encrypted value") from exc
+    if len(packed) < 48:
+        raise ValueError("invalid encrypted value")
+    nonce, ciphertext, tag = packed[:16], packed[16:-32], packed[-32:]
+    key = hmac.new(secret.encode(), b"courier-credentials", hashlib.sha256).digest()
+    expected = hmac.new(key, nonce + ciphertext, hashlib.sha256).digest()
+    if not hmac.compare_digest(tag, expected):
+        raise ValueError("invalid encrypted value")
+    stream = bytearray()
+    counter = 0
+    while len(stream) < len(ciphertext):
+        stream.extend(hmac.new(key, nonce + counter.to_bytes(4, "big"), hashlib.sha256).digest())
+        counter += 1
+    return bytes(
+        left ^ right for left, right in zip(ciphertext, stream[: len(ciphertext)], strict=True)
+    ).decode("utf-8")
 
 
 def verify_challenge_secret(

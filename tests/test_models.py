@@ -11,7 +11,7 @@ def test_all_mappers_configure() -> None:
     """Catch ambiguous relationships and unresolved model references."""
 
     configure_mappers()
-    assert len(Base.metadata.tables) == 107
+    assert len(Base.metadata.tables) == 108
 
 
 def test_all_postgresql_ddl_compiles() -> None:
