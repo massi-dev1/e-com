@@ -124,6 +124,9 @@ class Order(MutableMixin, Base):
     policy_snapshot: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     terms_snapshot: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     delivery_snapshot: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    risk_snapshot: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Closure
     closed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True,
@@ -263,6 +266,113 @@ class OrderNote(MutableMixin, Base):
     )
 
     order: Mapped[Order] = relationship("Order", back_populates="notes")
+
+
+class OrderAccessGrant(MutableMixin, Base):
+    """Hashed guest capability scoped to one order."""
+
+    __tablename__ = "order_access_grants"
+    __table_args__ = (
+        UniqueConstraint("token_hash"),
+        CheckConstraint("jsonb_array_length(scopes) > 0", name="scopes_nonempty"),
+    )
+
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("orders.id"), nullable=False, index=True
+    )
+    guest_session_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("guest_sessions.id"), nullable=False, index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String, nullable=False)
+    scopes: Mapped[list] = mapped_column(JSONB, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TrackingAccess(MutableMixin, Base):
+    """Bounded high-entropy access ID for the public tracking projection."""
+
+    __tablename__ = "tracking_accesses"
+
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("orders.id"), nullable=False, index=True
+    )
+    source_grant_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("order_access_grants.id"), nullable=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class OrderCancellationRequest(MutableMixin, Base):
+    """Customer or staff request to cancel all or selected unfulfilled quantities."""
+
+    __tablename__ = "order_cancellation_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('PENDING', 'APPROVED', 'REJECTED', 'COMPLETED', 'EXCEPTION')",
+            name="state_allowed",
+        ),
+    )
+
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("orders.id"), nullable=False, index=True
+    )
+    requester_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id"), nullable=True
+    )
+    access_grant_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("order_access_grants.id"), nullable=True
+    )
+    requested_lines: Mapped[list] = mapped_column(JSONB, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    state: Mapped[str] = mapped_column(String, nullable=False, server_default="PENDING")
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id"), nullable=True
+    )
+
+
+class PackingRecord(MutableMixin, Base):
+    """Evidence that line quantities were packed; stock remains allocated until handover."""
+
+    __tablename__ = "packing_records"
+    __table_args__ = (
+        CheckConstraint("state IN ('ACTIVE', 'VOIDED')", name="state_allowed"),
+    )
+
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("orders.id"), nullable=False, index=True
+    )
+    location_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("stock_locations.id"), nullable=False
+    )
+    actor_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id"), nullable=False
+    )
+    evidence_ref: Mapped[str | None] = mapped_column(String, nullable=True)
+    packed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    state: Mapped[str] = mapped_column(String, nullable=False, server_default="ACTIVE")
+
+
+class PackingItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One packed line quantity in a packing record."""
+
+    __tablename__ = "packing_items"
+    __table_args__ = (
+        UniqueConstraint("packing_record_id", "order_line_id"),
+        CheckConstraint("quantity > 0", name="quantity_positive"),
+    )
+
+    packing_record_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("packing_records.id"), nullable=False, index=True
+    )
+    order_line_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("order_lines.id"), nullable=False, index=True
+    )
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
 # ===================================================================
@@ -655,6 +765,11 @@ class Shipment(MutableMixin, Base):
     cod_request_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     currency: Mapped[str] = currency_column()
     issued_cost_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    delivery_method: Mapped[str | None] = mapped_column(String, nullable=True)
+    request_snapshot: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    last_tracking_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     booked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True,
     )
@@ -756,6 +871,12 @@ class CourierOperation(MutableMixin, Base):
     )
 
     operation_type: Mapped[str] = mapped_column(String, nullable=False)
+    courier_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("courier_accounts.id"), nullable=True, index=True
+    )
+    shipment_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("shipments.id"), nullable=True, index=True
+    )
     local_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     business_key: Mapped[str] = mapped_column(String, nullable=False, unique=True)
     provider_key: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -771,6 +892,8 @@ class CourierOperation(MutableMixin, Base):
     )
     response_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     evidence_ref: Mapped[str | None] = mapped_column(String, nullable=True)
+    request_snapshot: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 __all__ = [
@@ -781,14 +904,19 @@ __all__ = [
     "DeliveryRate",
     "GeographyVersion",
     "Order",
+    "OrderAccessGrant",
     "OrderAmendment",
+    "OrderCancellationRequest",
     "OrderEvent",
     "OrderLine",
     "OrderNote",
+    "PackingItem",
+    "PackingRecord",
     "PickupPoint",
     "Shipment",
     "ServiceabilityRule",
     "ShipmentEvent",
     "ShipmentItem",
+    "TrackingAccess",
     "Wilaya",
 ]

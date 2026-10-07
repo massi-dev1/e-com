@@ -219,6 +219,7 @@ class IdempotencyRecord(MutableMixin, Base):
     )
     response_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
     response_body_ref: Mapped[str | None] = mapped_column(String, nullable=True)
+    response_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False,
     )

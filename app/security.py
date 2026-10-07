@@ -96,7 +96,7 @@ def protected_context_hash(secret: str, namespace: str, value: str) -> str:
     ).hexdigest()
 
 
-def seal_secret(secret: str, plaintext: str) -> str:
+def seal_value(secret: str, plaintext: str, *, context: str) -> str:
     """Encrypt a small configuration secret and authenticate the ciphertext.
 
     This intentionally uses only the deployment secret and Python's standard
@@ -104,7 +104,7 @@ def seal_secret(secret: str, plaintext: str) -> str:
     """
     nonce = secrets.token_bytes(16)
     raw = plaintext.encode("utf-8")
-    key = hmac.new(secret.encode(), b"courier-credentials", hashlib.sha256).digest()
+    key = hmac.new(secret.encode(), context.encode(), hashlib.sha256).digest()
     stream = bytearray()
     counter = 0
     while len(stream) < len(raw):
@@ -115,7 +115,7 @@ def seal_secret(secret: str, plaintext: str) -> str:
     return base64.urlsafe_b64encode(nonce + ciphertext + tag).decode("ascii")
 
 
-def unseal_secret(secret: str, value: str) -> str:
+def unseal_value(secret: str, value: str, *, context: str) -> str:
     try:
         packed = base64.urlsafe_b64decode(value.encode("ascii"))
     except (ValueError, UnicodeError) as exc:
@@ -123,7 +123,7 @@ def unseal_secret(secret: str, value: str) -> str:
     if len(packed) < 48:
         raise ValueError("invalid encrypted value")
     nonce, ciphertext, tag = packed[:16], packed[16:-32], packed[-32:]
-    key = hmac.new(secret.encode(), b"courier-credentials", hashlib.sha256).digest()
+    key = hmac.new(secret.encode(), context.encode(), hashlib.sha256).digest()
     expected = hmac.new(key, nonce + ciphertext, hashlib.sha256).digest()
     if not hmac.compare_digest(tag, expected):
         raise ValueError("invalid encrypted value")
@@ -135,6 +135,16 @@ def unseal_secret(secret: str, value: str) -> str:
     return bytes(
         left ^ right for left, right in zip(ciphertext, stream[: len(ciphertext)], strict=True)
     ).decode("utf-8")
+
+
+def seal_secret(secret: str, plaintext: str) -> str:
+    """Backward-compatible courier credential encryption."""
+    return seal_value(secret, plaintext, context="courier-credentials")
+
+
+def unseal_secret(secret: str, value: str) -> str:
+    """Backward-compatible courier credential decryption."""
+    return unseal_value(secret, value, context="courier-credentials")
 
 
 def verify_challenge_secret(

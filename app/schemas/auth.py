@@ -11,6 +11,7 @@ class OTPRequest(BaseModel):
     purpose: Literal["REGISTER_EMAIL", "REGISTER_PHONE", "CHECKOUT"]
     channel: Literal["EMAIL", "SMS"]
     destination: str = Field(min_length=3, max_length=320)
+    checkout_id: UUID | None = None
 
 
 class OTPChallengeResponse(BaseModel):

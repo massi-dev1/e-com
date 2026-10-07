@@ -3,12 +3,15 @@
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Request, Response, status
+from sqlalchemy import select
 
+from app.common import utcnow
 from app.config import settings
 from app.dependencies import db_dependency, get_current_user, user_dependency
 from app.errors import AppError, ErrorCode
 from app.integrations.messaging import message_sender
-from app.models.identity import Customer
+from app.models.catalog_inventory import Cart, CheckoutQuote
+from app.models.identity import Customer, GuestSession
 from app.schemas.auth import (
     LoginRequest,
     MessageResponse,
@@ -25,6 +28,7 @@ from app.schemas.auth import (
 )
 from app.security import (
     generate_csrf_token,
+    hash_token,
     protected_context_hash,
     session_cookie_options,
 )
@@ -125,6 +129,52 @@ async def request_otp(
     session_token = request.cookies.get(settings.session_cookie_name)
     if session_token:
         current_user = await get_current_user(request, db, session_token)
+    bound_subject_type = "USER" if current_user else None
+    bound_subject_id = current_user.id if current_user else None
+    if body.purpose == "CHECKOUT":
+        if body.checkout_id is None or body.channel != "SMS":
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                "Checkout verification requires a checkout ID and SMS.",
+                422,
+            )
+        quote = await db.get(CheckoutQuote, body.checkout_id)
+        cart = await db.get(Cart, quote.cart_id) if quote else None
+        if (
+            quote is None
+            or cart is None
+            or quote.expires_at <= utcnow()
+            or cart.state != "ACTIVE"
+            or quote.cart_version != cart.version
+        ):
+            raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "Checkout was not found.", 404)
+        owned = False
+        if current_user is not None:
+            customer_id = await db.scalar(
+                select(Customer.id).where(Customer.registered_user_id == current_user.id)
+            )
+            owned = customer_id is not None and cart.customer_id == customer_id
+        else:
+            guest_token = request.cookies.get(settings.guest_session_cookie_name)
+            guest = await db.scalar(
+                select(GuestSession).where(
+                    GuestSession.token_hash == hash_token(guest_token or ""),
+                    GuestSession.revoked_at.is_(None),
+                    GuestSession.expires_at > utcnow(),
+                )
+            )
+            owned = guest is not None and cart.guest_session_id == guest.id
+            if owned:
+                bound_subject_type = "GUEST_SESSION"
+                bound_subject_id = guest.id
+        if not owned:
+            raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "Checkout was not found.", 404)
+    elif body.checkout_id is not None:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "checkout_id is only valid for checkout verification.",
+            422,
+        )
     challenge = await identity.request_otp(
         db,
         purpose=body.purpose,
@@ -132,8 +182,9 @@ async def request_otp(
         destination=body.destination,
         sender=message_sender,
         bound_session_id=verification_session_id,
-        bound_subject_type="USER" if current_user else None,
-        bound_subject_id=current_user.id if current_user else None,
+        bound_subject_type=bound_subject_type,
+        bound_subject_id=bound_subject_id,
+        bound_checkout_id=body.checkout_id,
         request_ip_hash=_request_ip_hash(request),
     )
     return OTPChallengeResponse(

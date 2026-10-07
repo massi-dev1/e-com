@@ -44,5 +44,5 @@ def test_return_decision_uses_legal_policy_goodwill_precedence() -> None:
 async def test_test_courier_is_deterministic_and_not_live() -> None:
     adapter = CourierTestAdapter()
     assert (await adapter.validate_credentials())["mode"] == "test"
-    assert adapter.capabilities().create is False
+    assert adapter.capabilities().create is True
     assert (await adapter.quote({"request_key": "quote-1"}))["request_key"] == "quote-1"

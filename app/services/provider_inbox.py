@@ -18,7 +18,9 @@ async def ingest_provider_event(
     signing_secret: str,
 ):
     expected = hmac.new(signing_secret.encode(), raw_body, hashlib.sha256).hexdigest()
-    authenticated = hmac.compare_digest(expected, supplied_signature)
+    authenticated = bool(signing_secret) and hmac.compare_digest(
+        expected, supplied_signature
+    )
     # Rejected payloads are quarantined by reference; untrusted parsed fields
     # are not made available to business handlers.
     return await record_inbox_event(

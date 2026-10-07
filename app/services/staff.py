@@ -562,6 +562,8 @@ async def bind_guest_verified_phone(
     *,
     guest_session_id: UUID,
     proof_id: UUID,
+    checkout_id: UUID | None = None,
+    consume_proof: bool = True,
 ) -> Customer:
     """Link a verified guest phone to one stable identity without granting access by identity."""
     guest = await db.scalar(
@@ -571,6 +573,13 @@ async def bind_guest_verified_phone(
         select(VerificationProof).where(VerificationProof.id == proof_id).with_for_update()
     )
     now = utcnow()
+    subject_matches = proof is not None and (
+        (
+            proof.bound_subject_type == "GUEST_SESSION"
+            and proof.bound_subject_id == guest_session_id
+        )
+        or proof.bound_session_id == guest_session_id
+    )
     if (
         guest is None
         or guest.revoked_at is not None
@@ -579,7 +588,8 @@ async def bind_guest_verified_phone(
         or proof.purpose != "CHECKOUT"
         or proof.expires_at <= now
         or proof.consumed_at is not None
-        or proof.bound_session_id != guest.id
+        or not subject_matches
+        or (checkout_id is not None and proof.bound_checkout_id != checkout_id)
     ):
         raise AppError(ErrorCode.OTP_INVALID, "Guest phone proof is invalid.", 400)
     challenge = await db.scalar(
@@ -616,8 +626,9 @@ async def bind_guest_verified_phone(
         if customer is None:
             raise RuntimeError("active contact customer is missing")
     guest.customer_id = customer.id
-    proof.consumed_at = now
-    proof.consumed_purpose = "GUEST_PHONE_BINDING"
+    if consume_proof:
+        proof.consumed_at = now
+        proof.consumed_purpose = "GUEST_PHONE_BINDING"
     await db.flush()
     return customer
 

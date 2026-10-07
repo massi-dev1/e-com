@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     otp_ip_hourly_limit: int = 20
     otp_session_hourly_limit: int = 10
     password_reset_expiry_minutes: int = 15
+    idempotency_ttl_hours: int = 72
+    order_access_ttl_days: int = 365
+    tracking_access_ttl_hours: int = 24
+    review_allocation_ttl_hours: int = 24
     readiness_check_redis: bool = False
     readiness_check_rabbitmq: bool = False
     courier_mode: ProviderMode = "disabled"

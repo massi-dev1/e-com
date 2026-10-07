@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from datetime import timedelta
+from datetime import UTC, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
@@ -712,7 +712,7 @@ async def create_quote(
         "discount_total_minor": discount,
         "grand_total_minor": taxable + tax_total + delivery_total,
         "currency": currency,
-        "expires_at": expires_at.isoformat(),
+        "expires_at": expires_at.astimezone(UTC).isoformat(),
     }
     encoded = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
     quote_hash = hashlib.sha256(encoded).hexdigest()

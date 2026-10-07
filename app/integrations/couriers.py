@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
@@ -130,8 +131,18 @@ class ManualCourierAdapter:
 class TestCourierAdapter(ManualCourierAdapter):
     """Deterministic adapter used to verify configuration without a live provider."""
 
+    _shipments: dict[str, CourierResult] = {}
+    _operations: dict[str, CourierResult] = {}
+
     def capabilities(self) -> CourierCapabilities:
-        return CourierCapabilities(rates=True, lookup=True, tracking_poll=True)
+        return CourierCapabilities(
+            rates=True,
+            create=True,
+            lookup=True,
+            cancel=True,
+            tracking_poll=True,
+            webhook=True,
+        )
 
     async def validate_credentials(self) -> dict[str, str]:
         return {"mode": "test", "account": "verified"}
@@ -144,6 +155,52 @@ class TestCourierAdapter(ManualCourierAdapter):
             "available": True,
             "request_key": str(command.get("request_key", "test")),
         }
+
+    async def create_shipment(
+        self, command: dict[str, Any], operation_key: str
+    ) -> CourierResult:
+        existing = self._operations.get(operation_key)
+        if existing is not None:
+            return existing
+        external_ref = str(command["external_ref"])
+        result = CourierResult(
+            external_ref=external_ref,
+            state="BOOKED",
+            occurred_at=datetime.now().astimezone(),
+            raw_evidence={"mode": "test", "operation_key": operation_key},
+        )
+        self._operations[operation_key] = result
+        self._shipments[external_ref] = result
+        return result
+
+    async def find_shipment(self, external_ref: str) -> CourierResult | None:
+        return self._shipments.get(external_ref)
+
+    async def cancel_shipment(self, external_ref: str) -> CourierResult:
+        if external_ref not in self._shipments:
+            self._unsupported()
+        result = CourierResult(
+            external_ref=external_ref,
+            state="CANCELLED",
+            occurred_at=datetime.now().astimezone(),
+            raw_evidence={"mode": "test"},
+        )
+        self._shipments[external_ref] = result
+        return result
+
+    async def get_tracking(self, external_ref: str) -> list[CourierResult]:
+        result = self._shipments.get(external_ref)
+        return [result] if result else []
+
+    async def parse_webhook(self, payload: bytes, headers: dict[str, str]) -> CourierResult:
+        del headers
+        parsed = json.loads(payload)
+        return CourierResult(
+            external_ref=str(parsed["external_ref"]),
+            state=str(parsed["status"]),
+            occurred_at=datetime.fromisoformat(parsed["occurred_at"]),
+            raw_evidence={"event_id": parsed.get("event_id")},
+        )
 
 
 def courier_adapter(adapter_type: str) -> CourierAdapter:
