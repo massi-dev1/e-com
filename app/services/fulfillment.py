@@ -27,7 +27,7 @@ from app.models.orders_shipping import (
     ShipmentItem,
 )
 from app.models.returns import CourierClaim
-from app.services import rewards_risk
+from app.services import engagement, rewards_risk
 
 TRACKING_STATES = {
     "READY",
@@ -838,6 +838,23 @@ async def _apply_terminal_outcome(
             source_key=f"shipment:{shipment.id}:event:{event_key}",
             reward_policy=(order.policy_snapshot or {}).get("rewards"),
         )
+        if order.fulfillment_projection == "DELIVERED":
+            consent = await engagement.current_consent(
+                db, subject_type="CUSTOMER", subject_id=order.customer_id,
+                purpose="MARKETING",
+            )
+            await engagement.create_marketing_event(
+                db,
+                event_name="OrderDelivered",
+                event_id=f"order:{order.id}",
+                subject_type="CUSTOMER",
+                subject_id=order.customer_id,
+                quote_id=order.accepted_quote_id,
+                order_id=order.id,
+                source="SERVER",
+                consent_ref=(str(consent.id) if consent and consent.action == "GRANT" else None),
+                payload={"currency": order.currency, "value_minor": order.grand_total_minor},
+            )
     elif normalized == "REFUSED":
         await rewards_risk.record_refusal_signal(
             db,

@@ -7,6 +7,8 @@ not enabled by this module.
 
 from typing import Protocol
 
+from app.errors import AppError, ErrorCode
+
 
 class PdfRenderer(Protocol):
     """Convert controlled HTML input into PDF bytes."""
@@ -20,6 +22,31 @@ class TestPdfRenderer:
     def render_html(self, html: str) -> bytes:
         del html
         return _BLANK_PDF
+
+
+class WeasyPrintRenderer:
+    """Production renderer with all external and local resource fetches denied."""
+
+    @staticmethod
+    def _deny_resource(url: str, timeout: int = 10, ssl_context=None) -> dict:
+        del timeout, ssl_context
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"PDF templates cannot fetch resources: {url.split(':', 1)[0]}",
+            422,
+        )
+
+    def render_html(self, html: str) -> bytes:
+        try:
+            from weasyprint import HTML
+        except ImportError as exc:
+            raise AppError(
+                ErrorCode.DEPENDENCY_UNAVAILABLE,
+                "The production PDF renderer is not installed.",
+                503,
+                retryable=True,
+            ) from exc
+        return HTML(string=html, url_fetcher=self._deny_resource).write_pdf()
 
 
 def _make_blank_pdf() -> bytes:

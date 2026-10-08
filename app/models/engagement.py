@@ -57,28 +57,38 @@ class RewardAccount(MutableMixin, Base):
     """
 
     __tablename__ = "reward_accounts"
-    __table_args__ = (
-        UniqueConstraint("customer_id"),
-    )
+    __table_args__ = (UniqueConstraint("customer_id"),)
 
     customer_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("customers.id"), nullable=False,
+        Uuid,
+        ForeignKey("customers.id"),
+        nullable=False,
     )
     remaining_qualifying_spend_minor: Mapped[int] = mapped_column(
-        BigInteger, nullable=False, server_default="0",
+        BigInteger,
+        nullable=False,
+        server_default="0",
     )
     backing_deficit_minor: Mapped[int] = mapped_column(
-        BigInteger, nullable=False, server_default="0",
+        BigInteger,
+        nullable=False,
+        server_default="0",
     )
     milestone_sequence: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="0",
+        Integer,
+        nullable=False,
+        server_default="0",
     )
     milestone_revision: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="0",
+        Integer,
+        nullable=False,
+        server_default="0",
     )
 
     entries: Mapped[list[RewardEntry]] = relationship(
-        "RewardEntry", back_populates="reward_account", passive_deletes=True,
+        "RewardEntry",
+        back_populates="reward_account",
+        passive_deletes=True,
     )
 
 
@@ -90,34 +100,46 @@ class RewardEntry(AppendOnlyMixin, Base):
     """
 
     __tablename__ = "reward_entries"
-    __table_args__ = (
-        UniqueConstraint("business_key"),
-    )
+    __table_args__ = (UniqueConstraint("business_key"),)
 
     reward_account_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("reward_accounts.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("reward_accounts.id"),
+        nullable=False,
+        index=True,
     )
     order_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("orders.id"), nullable=True,
+        Uuid,
+        ForeignKey("orders.id"),
+        nullable=True,
     )
     order_line_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("order_lines.id"), nullable=True,
+        Uuid,
+        ForeignKey("order_lines.id"),
+        nullable=True,
     )
     return_case_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("return_cases.id"), nullable=True,
+        Uuid,
+        ForeignKey("return_cases.id"),
+        nullable=True,
     )
     entry_type: Mapped[str] = mapped_column(String, nullable=False)
     qualifying_spend_minor: Mapped[int] = mapped_column(
-        BigInteger, nullable=False, server_default="0",
+        BigInteger,
+        nullable=False,
+        server_default="0",
     )
     policy_version_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("policy_versions.id"), nullable=True,
+        Uuid,
+        ForeignKey("policy_versions.id"),
+        nullable=True,
     )
     state: Mapped[str] = mapped_column(String, nullable=False)
     business_key: Mapped[str] = mapped_column(String, nullable=False)
 
     reward_account: Mapped[RewardAccount] = relationship(
-        "RewardAccount", back_populates="entries",
+        "RewardAccount",
+        back_populates="entries",
     )
 
 
@@ -172,40 +194,53 @@ class Coupon(MutableMixin, Base):
         ),
         Index(
             "uq_coupons_customer_milestone",
-            "customer_id", "milestone_identity",
+            "customer_id",
+            "milestone_identity",
             unique=True,
             postgresql_where="milestone_identity IS NOT NULL",
         ),
     )
 
     customer_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("customers.id"), nullable=True, index=True,
+        Uuid,
+        ForeignKey("customers.id"),
+        nullable=True,
+        index=True,
     )
     rule_version_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     policy_version_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("policy_versions.id"), nullable=True,
+        Uuid,
+        ForeignKey("policy_versions.id"),
+        nullable=True,
     )
     milestone_identity: Mapped[str | None] = mapped_column(String, nullable=True)
     # Value snapshot
     value_type: Mapped[str] = mapped_column(String, nullable=False)
     value_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     rate: Mapped[Decimal | None] = mapped_column(
-        Numeric(precision=10, scale=6), nullable=True,
+        Numeric(precision=10, scale=6),
+        nullable=True,
     )
     cap_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
     minimum_basket_minor: Mapped[int | None] = mapped_column(
-        BigInteger, nullable=True,
+        BigInteger,
+        nullable=True,
     )
     expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="ACTIVE",
+        String,
+        nullable=False,
+        server_default="ACTIVE",
     )
 
     redemptions: Mapped[list[CouponRedemption]] = relationship(
-        "CouponRedemption", back_populates="coupon", passive_deletes=True,
+        "CouponRedemption",
+        back_populates="coupon",
+        passive_deletes=True,
     )
 
 
@@ -237,10 +272,16 @@ class CouponRedemption(MutableMixin, Base):
     )
 
     coupon_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("coupons.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("coupons.id"),
+        nullable=False,
+        index=True,
     )
     order_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("orders.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("orders.id"),
+        nullable=False,
+        index=True,
     )
     discount_allocation: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     state: Mapped[str] = mapped_column(String, nullable=False)
@@ -269,27 +310,38 @@ class RiskCase(MutableMixin, Base):
     )
 
     customer_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("customers.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("customers.id"),
+        nullable=False,
+        index=True,
     )
     evidence_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     reason: Mapped[str] = mapped_column(String, nullable=False)
     severity: Mapped[str] = mapped_column(String, nullable=False)
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="OPEN",
+        String,
+        nullable=False,
+        server_default="OPEN",
     )
     reviewer_user_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("users.id"), nullable=True,
+        Uuid,
+        ForeignKey("users.id"),
+        nullable=True,
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     decision: Mapped[str | None] = mapped_column(String, nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
 
     events: Mapped[list[RiskEvent]] = relationship(
-        "RiskEvent", back_populates="risk_case", passive_deletes=True,
+        "RiskEvent",
+        back_populates="risk_case",
+        passive_deletes=True,
     )
 
 
@@ -303,24 +355,37 @@ class RiskEvent(AppendOnlyMixin, Base):
     __tablename__ = "risk_events"
 
     risk_case_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("risk_cases.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("risk_cases.id"),
+        nullable=False,
+        index=True,
     )
     order_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("orders.id"), nullable=True,
+        Uuid,
+        ForeignKey("orders.id"),
+        nullable=True,
     )
     shipment_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("shipments.id"), nullable=True,
+        Uuid,
+        ForeignKey("shipments.id"),
+        nullable=True,
     )
     reason: Mapped[str] = mapped_column(String, nullable=False)
     evidence_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     is_countable: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default="true",
+        Boolean,
+        nullable=False,
+        server_default="true",
     )
     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("users.id"), nullable=True,
+        Uuid,
+        ForeignKey("users.id"),
+        nullable=True,
     )
     correction_of_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("risk_events.id"), nullable=True,
+        Uuid,
+        ForeignKey("risk_events.id"),
+        nullable=True,
     )
 
     risk_case: Mapped[RiskCase] = relationship("RiskCase", back_populates="events")
@@ -338,20 +403,28 @@ class WishlistItem(MutableMixin, Base):
     __table_args__ = (
         Index(
             "uq_wishlist_active",
-            "customer_id", "product_id",
+            "customer_id",
+            "product_id",
             unique=True,
             postgresql_where="state = 'ACTIVE'",
         ),
     )
 
     customer_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("customers.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("customers.id"),
+        nullable=False,
+        index=True,
     )
     product_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("products.id"), nullable=False,
+        Uuid,
+        ForeignKey("products.id"),
+        nullable=False,
     )
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="ACTIVE",
+        String,
+        nullable=False,
+        server_default="ACTIVE",
     )
 
 
@@ -364,27 +437,48 @@ class StockSubscription(MutableMixin, Base):
 
     __tablename__ = "stock_subscriptions"
     __table_args__ = (
+        CheckConstraint(
+            "state IN ('ACTIVE', 'NOTIFIED', 'UNSUBSCRIBED')",
+            name="state_allowed",
+        ),
         Index(
             "uq_stock_sub_active",
-            "customer_id", "variant_id",
+            "customer_id",
+            "variant_id",
             unique=True,
             postgresql_where="state = 'ACTIVE'",
         ),
     )
 
     customer_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("customers.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("customers.id"),
+        nullable=False,
+        index=True,
     )
     variant_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("variants.id"), nullable=False,
+        Uuid,
+        ForeignKey("variants.id"),
+        nullable=False,
     )
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="ACTIVE",
+        String,
+        nullable=False,
+        server_default="ACTIVE",
     )
     notification_state: Mapped[str | None] = mapped_column(String, nullable=True)
     notified_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
+    source_event_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    notification_intent_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("notification_intents.id"), nullable=True
+    )
+    provider_accepted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_failure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ProductSuggestion(MutableMixin, Base):
@@ -403,16 +497,23 @@ class ProductSuggestion(MutableMixin, Base):
 
     subject: Mapped[str] = mapped_column(Text, nullable=False)
     customer_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("customers.id"), nullable=True, index=True,
+        Uuid,
+        ForeignKey("customers.id"),
+        nullable=True,
+        index=True,
     )
     session_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     media_refs: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     status: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="SUBMITTED",
+        String,
+        nullable=False,
+        server_default="SUBMITTED",
     )
     response: Mapped[str | None] = mapped_column(Text, nullable=True)
     linked_product_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("products.id"), nullable=True,
+        Uuid,
+        ForeignKey("products.id"),
+        nullable=True,
     )
 
 
@@ -431,9 +532,12 @@ class NotificationIntent(MutableMixin, Base):
     __table_args__ = (
         UniqueConstraint("dedup_key"),
         CheckConstraint(
-            "state IN ('QUEUED', 'SUBMITTED', 'DELIVERED', 'FAILED', "
-            "'SUPPRESSED', 'EXPIRED')",
+            "state IN ('QUEUED', 'SUBMITTED', 'DELIVERED', 'FAILED', 'SUPPRESSED', 'EXPIRED')",
             name="state_allowed",
+        ),
+        CheckConstraint(
+            "quota_class IN ('AUTHENTICATION', 'TRANSACTIONAL', 'MARKETING')",
+            name="quota_class_allowed",
         ),
         Index("ix_notification_intents_queue", "state", "created_at", "id"),
     )
@@ -446,13 +550,22 @@ class NotificationIntent(MutableMixin, Base):
     source_event_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     locale: Mapped[str | None] = mapped_column(String, nullable=True)
     template_version: Mapped[str | None] = mapped_column(String, nullable=True)
+    quota_class: Mapped[str] = mapped_column(String, nullable=False, server_default="TRANSACTIONAL")
+    consent_purpose: Mapped[str | None] = mapped_column(String, nullable=True)
+    consent_evidence_ref: Mapped[str | None] = mapped_column(String, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    suppressed_reason: Mapped[str | None] = mapped_column(String, nullable=True)
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="QUEUED",
+        String,
+        nullable=False,
+        server_default="QUEUED",
     )
     dedup_key: Mapped[str] = mapped_column(String, nullable=False)
 
     attempts: Mapped[list[NotificationAttempt]] = relationship(
-        "NotificationAttempt", back_populates="intent", passive_deletes=True,
+        "NotificationAttempt",
+        back_populates="intent",
+        passive_deletes=True,
     )
 
 
@@ -469,7 +582,10 @@ class NotificationAttempt(AppendOnlyMixin, Base):
     )
 
     notification_intent_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("notification_intents.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("notification_intents.id"),
+        nullable=False,
+        index=True,
     )
     provider: Mapped[str] = mapped_column(String, nullable=False)
     account_ref: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -478,15 +594,18 @@ class NotificationAttempt(AppendOnlyMixin, Base):
     evidence_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     state: Mapped[str] = mapped_column(String, nullable=False)
     submitted_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     delivered_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     error_code: Mapped[str | None] = mapped_column(String, nullable=True)
 
     intent: Mapped[NotificationIntent] = relationship(
-        "NotificationIntent", back_populates="attempts",
+        "NotificationIntent",
+        back_populates="attempts",
     )
 
 
@@ -500,32 +619,41 @@ class InAppNotification(MutableMixin, Base):
     __table_args__ = (
         Index(
             "uq_in_app_notifications_intent_recipient",
-            "customer_id", "source_intent_id",
+            "customer_id",
+            "source_intent_id",
             unique=True,
             postgresql_where="source_intent_id IS NOT NULL",
         ),
         Index(
             "uq_in_app_notifications_event_recipient",
-            "customer_id", "source_event_id",
+            "customer_id",
+            "source_event_id",
             unique=True,
             postgresql_where="source_event_id IS NOT NULL",
         ),
     )
 
     customer_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("customers.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("customers.id"),
+        nullable=False,
+        index=True,
     )
     source_intent_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("notification_intents.id"), nullable=True,
+        Uuid,
+        ForeignKey("notification_intents.id"),
+        nullable=True,
     )
     source_event_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     payload: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     reference_url: Mapped[str | None] = mapped_column(String, nullable=True)
     read_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
 
 
@@ -539,22 +667,29 @@ class PushSubscription(MutableMixin, Base):
     __table_args__ = (
         Index(
             "uq_push_sub_active_endpoint",
-            "encrypted_endpoint",
+            "endpoint_hash",
             unique=True,
             postgresql_where="state = 'ACTIVE'",
         ),
     )
 
     customer_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("customers.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("customers.id"),
+        nullable=False,
+        index=True,
     )
     encrypted_endpoint: Mapped[str] = mapped_column(String, nullable=False)
+    endpoint_hash: Mapped[str] = mapped_column(String, nullable=False)
     encrypted_keys: Mapped[str | None] = mapped_column(String, nullable=True)
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="ACTIVE",
+        String,
+        nullable=False,
+        server_default="ACTIVE",
     )
     revoked_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
 
 
@@ -572,6 +707,10 @@ class MarketingEvent(MutableMixin, Base):
     __tablename__ = "marketing_events"
     __table_args__ = (
         UniqueConstraint("event_name", "event_id"),
+        CheckConstraint(
+            "state IN ('QUEUED', 'ACCEPTED', 'FAILED', 'SUPPRESSED')",
+            name="state_allowed",
+        ),
     )
 
     event_id: Mapped[str] = mapped_column(String, nullable=False)
@@ -579,12 +718,21 @@ class MarketingEvent(MutableMixin, Base):
     subject_type: Mapped[str | None] = mapped_column(String, nullable=True)
     subject_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     order_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("orders.id"), nullable=True,
+        Uuid,
+        ForeignKey("orders.id"),
+        nullable=True,
+    )
+    quote_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("checkout_quotes.id"), nullable=True
     )
     consent_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     source: Mapped[str | None] = mapped_column(String, nullable=True)
     state: Mapped[str] = mapped_column(String, nullable=False)
     provider_result: Mapped[str | None] = mapped_column(String, nullable=True)
+    payload: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    provider_reference: Mapped[str | None] = mapped_column(String, nullable=True)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    suppressed_reason: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class AttributionRecord(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -600,7 +748,10 @@ class AttributionRecord(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     subject_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     session_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     order_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("orders.id"), nullable=True, index=True,
+        Uuid,
+        ForeignKey("orders.id"),
+        nullable=True,
+        index=True,
     )
     campaign_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     click_ref: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -627,10 +778,14 @@ class VisitEvent(AppendOnlyMixin, Base):
     session_id: Mapped[str | None] = mapped_column(String, nullable=True)
     event_kind: Mapped[str] = mapped_column(String, nullable=False)
     is_bot: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default="false",
+        Boolean,
+        nullable=False,
+        server_default="false",
     )
     is_test: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default="false",
+        Boolean,
+        nullable=False,
+        server_default="false",
     )
     consent_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     dimensions: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
@@ -652,7 +807,8 @@ class Document(MutableMixin, Base):
     __table_args__ = (
         Index(
             "uq_documents_issued_number",
-            "type", "issued_number",
+            "type",
+            "issued_number",
             unique=True,
             postgresql_where="issued_number IS NOT NULL",
         ),
@@ -665,26 +821,39 @@ class Document(MutableMixin, Base):
     type: Mapped[str] = mapped_column(String, nullable=False)
     issued_number: Mapped[str | None] = mapped_column(String, nullable=True)
     order_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("orders.id"), nullable=True, index=True,
+        Uuid,
+        ForeignKey("orders.id"),
+        nullable=True,
+        index=True,
     )
     return_case_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("return_cases.id"), nullable=True,
+        Uuid,
+        ForeignKey("return_cases.id"),
+        nullable=True,
     )
     template_version: Mapped[str | None] = mapped_column(String, nullable=True)
+    locale: Mapped[str] = mapped_column(String, nullable=False, server_default="fr")
+    job_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("job_runs.id"), nullable=True)
     snapshot: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     object_key: Mapped[str | None] = mapped_column(String, nullable=True)
     checksum: Mapped[str | None] = mapped_column(String, nullable=True)
     status: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="DRAFT",
+        String,
+        nullable=False,
+        server_default="DRAFT",
     )
     issued_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     voided_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     correction_of_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("documents.id"), nullable=True,
+        Uuid,
+        ForeignKey("documents.id"),
+        nullable=True,
     )
 
 
@@ -714,10 +883,14 @@ class DocumentSequence(MutableMixin, Base):
     profile_scope: Mapped[str | None] = mapped_column(String, nullable=True)
     period_scope: Mapped[str | None] = mapped_column(String, nullable=True)
     next_sequence: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="1",
+        Integer,
+        nullable=False,
+        server_default="1",
     )
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="ACTIVE",
+        String,
+        nullable=False,
+        server_default="ACTIVE",
     )
 
 

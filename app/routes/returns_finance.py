@@ -9,17 +9,20 @@ from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlalchemy import select
 
 from app.config import settings
-from app.dependencies import db_dependency, get_current_user, require
+from app.dependencies import db_dependency, get_current_user, require, user_dependency
 from app.errors import AppError, ErrorCode
+from app.models.catalog_inventory import StockBalance
+from app.models.engagement import RiskCase
 from app.models.finance import (
     RefundObligation,
     RefundPreview,
     RemittanceAllocation,
     SettlementBatch,
+    SettlementDiscrepancy,
 )
 from app.models.governance import HandlerExecution
 from app.models.identity import Customer, User
-from app.models.orders_shipping import Order
+from app.models.orders_shipping import CourierOperation, Order, Shipment
 from app.models.returns import ReturnCase
 from app.permissions import Permission
 from app.schemas.returns_finance import (
@@ -918,6 +921,14 @@ async def _actor_permissions(db, user_id: UUID) -> set[str]:
     )
 
 
+def _work_queue_payload(items: list[dict], *, next_action: str) -> dict:
+    for item in items:
+        item.setdefault("age_seconds", None)
+        item.setdefault("owner", None)
+        item.setdefault("next_action", next_action)
+    return {"count": len(items), "items": items}
+
+
 @router.post("/admin/risk-cases/{case_id}/decisions")
 async def risk_decision(
     case_id: UUID, body: RiskDecisionRequest, db: db_dependency, actor: RiskReviewer
@@ -933,10 +944,32 @@ async def risk_decision(
 async def day5_work_queue(
     queue_type: str,
     db: db_dependency,
-    actor: ReturnsReader,
+    actor: user_dependency,
     limit: int = Query(default=50, ge=1, le=200),
 ) -> dict:
-    del actor
+    required = {
+        "refunds": Permission.FINANCE_READ,
+        "refund-due": Permission.FINANCE_READ,
+        "returns": Permission.RETURNS_READ,
+        "inspections": Permission.RETURNS_READ,
+        "settlements": Permission.FINANCE_READ,
+        "discrepancies": Permission.FINANCE_READ,
+        "operations": Permission.AUDIT_READ,
+        "failed-integrations": Permission.AUDIT_READ,
+        "reviews": Permission.RISK_READ,
+        "stock-rechecks": Permission.ORDERS_READ,
+        "shipment-failures": Permission.SHIPMENTS_RETRY,
+        "overdue-delivery": Permission.ORDERS_READ,
+        "rto-receipt": Permission.RETURNS_READ,
+        "missing-costs": Permission.INVENTORY_READ,
+    }.get(queue_type)
+    if required is None:
+        raise AppError(ErrorCode.VALIDATION_ERROR, "Unknown work queue type.", 422)
+    if actor.account_type not in {
+        "OWNER",
+        "STAFF",
+    } or required.value not in await _actor_permissions(db, actor.id):
+        raise AppError(ErrorCode.PERMISSION_DENIED, "Work queue permission is required.", 403)
     if queue_type == "refunds":
         rows = list(
             (
@@ -952,7 +985,9 @@ async def day5_work_queue(
                 )
             ).all()
         )
-        return {"items": [await finance.refund_payload(db, row) for row in rows]}
+        return _work_queue_payload(
+            [await finance.refund_payload(db, row) for row in rows], next_action="review_refund"
+        )
     if queue_type == "returns":
         rows = list(
             (
@@ -964,7 +999,9 @@ async def day5_work_queue(
                 )
             ).all()
         )
-        return {"items": [await returns.return_payload(db, row) for row in rows]}
+        return _work_queue_payload(
+            [await returns.return_payload(db, row) for row in rows], next_action="review_return"
+        )
     if queue_type == "settlements":
         rows = list(
             (
@@ -976,7 +1013,10 @@ async def day5_work_queue(
                 )
             ).all()
         )
-        return {"items": [await finance.settlement_payload(db, row) for row in rows]}
+        return _work_queue_payload(
+            [await finance.settlement_payload(db, row) for row in rows],
+            next_action="reconcile_settlement",
+        )
     if queue_type == "operations":
         rows = list(
             (
@@ -988,7 +1028,182 @@ async def day5_work_queue(
                 )
             ).all()
         )
-        return {
-            "items": [{"id": str(row.id), "state": row.state, "error": row.error} for row in rows]
-        }
-    raise AppError(ErrorCode.VALIDATION_ERROR, "Unknown Day 5 work queue type.", 422)
+        return _work_queue_payload(
+            [{"id": str(row.id), "state": row.state, "error": row.error} for row in rows],
+            next_action="retry_operation",
+        )
+    if queue_type == "reviews":
+        rows = list(
+            (
+                await db.scalars(
+                    select(RiskCase)
+                    .where(RiskCase.state.in_(["OPEN", "UNDER_REVIEW"]))
+                    .order_by(RiskCase.id)
+                    .limit(limit)
+                )
+            ).all()
+        )
+        return _work_queue_payload(
+            [{"id": str(row.id), "state": row.state, "reason": row.reason} for row in rows],
+            next_action="review_risk",
+        )
+    if queue_type == "stock-rechecks":
+        rows = list(
+            (
+                await db.scalars(
+                    select(Order)
+                    .where(Order.decision_state == "STOCK_RECHECK_REQUIRED")
+                    .order_by(Order.placed_at, Order.id)
+                    .limit(limit)
+                )
+            ).all()
+        )
+        return _work_queue_payload(
+            [
+                {"id": str(row.id), "order_number": row.order_number, "state": row.decision_state}
+                for row in rows
+            ],
+            next_action="recheck_stock",
+        )
+    if queue_type == "shipment-failures":
+        rows = list(
+            (
+                await db.scalars(
+                    select(CourierOperation)
+                    .where(CourierOperation.state.in_(["FAILED", "UNCERTAIN"]))
+                    .order_by(CourierOperation.id)
+                    .limit(limit)
+                )
+            ).all()
+        )
+        return _work_queue_payload(
+            [
+                {
+                    "id": str(row.id),
+                    "shipment_id": str(row.shipment_id),
+                    "state": row.state,
+                    "error": row.last_error,
+                }
+                for row in rows
+            ],
+            next_action="reconcile_shipment_operation",
+        )
+    if queue_type == "overdue-delivery":
+        rows = list(
+            (
+                await db.scalars(
+                    select(Shipment)
+                    .where(
+                        Shipment.handed_over_at.is_not(None),
+                        Shipment.delivered_at.is_(None),
+                        Shipment.physical_state.not_in(["RTO_RECEIVED", "LOST", "DAMAGED"]),
+                    )
+                    .order_by(Shipment.handed_over_at, Shipment.id)
+                    .limit(limit)
+                )
+            ).all()
+        )
+        return _work_queue_payload(
+            [
+                {
+                    "id": str(row.id),
+                    "state": row.physical_state,
+                    "handed_over_at": row.handed_over_at,
+                }
+                for row in rows
+            ],
+            next_action="review_tracking",
+        )
+    if queue_type == "rto-receipt":
+        rows = list(
+            (
+                await db.scalars(
+                    select(Shipment)
+                    .where(Shipment.physical_state == "RTO_IN_TRANSIT")
+                    .order_by(Shipment.last_tracking_at, Shipment.id)
+                    .limit(limit)
+                )
+            ).all()
+        )
+        return _work_queue_payload(
+            [{"id": str(row.id), "state": row.physical_state} for row in rows],
+            next_action="record_rto_receipt",
+        )
+    if queue_type == "inspections":
+        rows = list(
+            (
+                await db.scalars(
+                    select(ReturnCase)
+                    .where(ReturnCase.status.in_(["RECEIVED", "INSPECTED", "RESOLUTION_PENDING"]))
+                    .order_by(ReturnCase.received_at, ReturnCase.id)
+                    .limit(limit)
+                )
+            ).all()
+        )
+        return _work_queue_payload(
+            [{"id": str(row.id), "status": row.status} for row in rows],
+            next_action="inspect_return",
+        )
+    if queue_type == "refund-due":
+        rows = list(
+            (
+                await db.scalars(
+                    select(RefundObligation)
+                    .where(RefundObligation.state.not_in(["SUCCEEDED", "CANCELLED"]))
+                    .order_by(RefundObligation.due_at.nulls_last(), RefundObligation.id)
+                    .limit(limit)
+                )
+            ).all()
+        )
+        return _work_queue_payload(
+            [await finance.refund_payload(db, row) for row in rows], next_action="execute_refund"
+        )
+    if queue_type == "discrepancies":
+        rows = list(
+            (
+                await db.scalars(
+                    select(SettlementDiscrepancy)
+                    .where(SettlementDiscrepancy.state == "OPEN")
+                    .order_by(SettlementDiscrepancy.id)
+                    .limit(limit)
+                )
+            ).all()
+        )
+        return _work_queue_payload(
+            [{"id": str(row.id), "reason": row.reason, "state": row.state} for row in rows],
+            next_action="resolve_discrepancy",
+        )
+    if queue_type == "missing-costs":
+        rows = list(
+            (
+                await db.scalars(
+                    select(StockBalance)
+                    .where(StockBalance.valuation_state != "KNOWN")
+                    .order_by(StockBalance.id)
+                    .limit(limit)
+                )
+            ).all()
+        )
+        return _work_queue_payload(
+            [
+                {"id": str(row.id), "variant_id": str(row.variant_id), "state": row.valuation_state}
+                for row in rows
+            ],
+            next_action="record_inventory_cost",
+        )
+    if queue_type == "failed-integrations":
+        rows = list(
+            (
+                await db.scalars(
+                    select(HandlerExecution)
+                    .where(HandlerExecution.state.in_(["FAILED", "DEAD_LETTER"]))
+                    .order_by(HandlerExecution.next_attempt_at.nulls_last(), HandlerExecution.id)
+                    .limit(limit)
+                )
+            ).all()
+        )
+        return _work_queue_payload(
+            [{"id": str(row.id), "state": row.state, "error": row.error} for row in rows],
+            next_action="retry_integration",
+        )
+    raise AppError(ErrorCode.VALIDATION_ERROR, "Unknown work queue type.", 422)

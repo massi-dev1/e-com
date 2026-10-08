@@ -53,8 +53,7 @@ class PrivacyRequest(MutableMixin, Base):
     __tablename__ = "privacy_requests"
     __table_args__ = (
         CheckConstraint(
-            "state IN ('PENDING', 'VERIFYING', 'PROCESSING', 'COMPLETED', "
-            "'REJECTED', 'BLOCKED')",
+            "state IN ('PENDING', 'VERIFYING', 'PROCESSING', 'COMPLETED', 'REJECTED', 'BLOCKED')",
             name="state_allowed",
         ),
     )
@@ -64,17 +63,22 @@ class PrivacyRequest(MutableMixin, Base):
     subject_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False, index=True)
     verification_state: Mapped[str] = mapped_column(String, nullable=False)
     verification_evidence_ref: Mapped[str | None] = mapped_column(
-        String, nullable=True,
+        String,
+        nullable=True,
     )
     due_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="PENDING",
+        String,
+        nullable=False,
+        server_default="PENDING",
     )
     action_evidence_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     completion_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -99,13 +103,17 @@ class LegalHold(MutableMixin, Base):
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     authority: Mapped[str | None] = mapped_column(String, nullable=True)
     starts_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
     ends_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="ACTIVE",
+        String,
+        nullable=False,
+        server_default="ACTIVE",
     )
 
 
@@ -126,7 +134,9 @@ class ProcessingRegister(MutableMixin, Base):
     transfer_basis: Mapped[str | None] = mapped_column(String, nullable=True)
     owner: Mapped[str | None] = mapped_column(String, nullable=True)
     register_version: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="1",
+        Integer,
+        nullable=False,
+        server_default="1",
     )
 
 
@@ -164,17 +174,22 @@ class AuditEvent(AppendOnlyMixin, Base):
     __table_args__ = (
         Index(
             "ix_audit_events_object",
-            "object_type", "object_id", "occurred_at",
+            "object_type",
+            "object_id",
+            "occurred_at",
         ),
         Index(
             "ix_audit_events_actor",
-            "actor_user_id", "occurred_at",
+            "actor_user_id",
+            "occurred_at",
         ),
     )
 
     actor_type: Mapped[str] = mapped_column(String, nullable=False)
     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("users.id"), nullable=True,
+        Uuid,
+        ForeignKey("users.id"),
+        nullable=True,
     )
     source: Mapped[str | None] = mapped_column(String, nullable=True)
     action: Mapped[str] = mapped_column(String, nullable=False)
@@ -184,7 +199,9 @@ class AuditEvent(AppendOnlyMixin, Base):
     after_diff: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     correlation_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, nullable=True, index=True,
+        Uuid,
+        nullable=True,
+        index=True,
     )
     request_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
 
@@ -215,13 +232,16 @@ class IdempotencyRecord(MutableMixin, Base):
     idempotency_key: Mapped[str] = mapped_column(String, nullable=False)
     request_hash: Mapped[str | None] = mapped_column(String, nullable=True)
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="IN_PROGRESS",
+        String,
+        nullable=False,
+        server_default="IN_PROGRESS",
     )
     response_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
     response_body_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     response_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
     expires_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
     business_result_type: Mapped[str | None] = mapped_column(String, nullable=True)
     business_result_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
@@ -243,7 +263,8 @@ class OutboxEvent(MutableMixin, Base):
         UniqueConstraint("event_id"),
         Index(
             "ix_outbox_events_unpublished",
-            "available_at", "id",
+            "available_at",
+            "id",
             postgresql_where="publish_state = 'PENDING'",
         ),
         CheckConstraint(
@@ -253,17 +274,22 @@ class OutboxEvent(MutableMixin, Base):
         CheckConstraint("publish_attempts >= 0", name="publish_attempts_nonnegative"),
         Index(
             "ix_outbox_events_reclaimable_lease",
-            "publish_lease_expires_at", "id",
+            "publish_lease_expires_at",
+            "id",
             postgresql_where="publish_state = 'PROCESSING'",
         ),
     )
 
     event_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, nullable=False, default=uuid.uuid4,
+        Uuid,
+        nullable=False,
+        default=uuid.uuid4,
     )
     event_type: Mapped[str] = mapped_column(String, nullable=False)
     event_version: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="1",
+        Integer,
+        nullable=False,
+        server_default="1",
     )
     aggregate_type: Mapped[str] = mapped_column(String, nullable=False)
     aggregate_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
@@ -272,21 +298,29 @@ class OutboxEvent(MutableMixin, Base):
     correlation_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     causation_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     available_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
     publish_state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="PENDING",
+        String,
+        nullable=False,
+        server_default="PENDING",
     )
     publish_lease_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     publish_lease_expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     publish_attempts: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="0",
+        Integer,
+        nullable=False,
+        server_default="0",
     )
 
     handler_executions: Mapped[list[HandlerExecution]] = relationship(
-        "HandlerExecution", back_populates="outbox_event", passive_deletes=True,
+        "HandlerExecution",
+        back_populates="outbox_event",
+        passive_deletes=True,
         foreign_keys="HandlerExecution.outbox_event_id",
     )
 
@@ -322,11 +356,14 @@ class InboxEvent(MutableMixin, Base):
     payload: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     raw_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     received_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
     authentication_state: Mapped[str] = mapped_column(String, nullable=False)
     processing_state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="PENDING",
+        String,
+        nullable=False,
+        server_default="PENDING",
     )
 
     handler_executions: Mapped[list[HandlerExecution]] = relationship(
@@ -356,61 +393,80 @@ class HandlerExecution(MutableMixin, Base):
         CheckConstraint("attempts >= 0", name="attempts_nonnegative"),
         Index(
             "uq_handler_executions_outbox_handler",
-            "outbox_event_id", "handler_name",
+            "outbox_event_id",
+            "handler_name",
             unique=True,
             postgresql_where="outbox_event_id IS NOT NULL",
         ),
         Index(
             "uq_handler_executions_inbox_handler",
-            "inbox_event_id", "handler_name",
+            "inbox_event_id",
+            "handler_name",
             unique=True,
             postgresql_where="inbox_event_id IS NOT NULL",
         ),
         Index(
             "ix_handler_executions_reclaimable_lease",
-            "lease_expires_at", "id",
+            "lease_expires_at",
+            "id",
             postgresql_where="state = 'PROCESSING'",
         ),
         Index(
             "ix_handler_executions_retry",
-            "next_attempt_at", "id",
+            "next_attempt_at",
+            "id",
             postgresql_where="state IN ('PENDING', 'FAILED')",
         ),
     )
 
     outbox_event_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("outbox_events.id"), nullable=True, index=True,
+        Uuid,
+        ForeignKey("outbox_events.id"),
+        nullable=True,
+        index=True,
     )
     inbox_event_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("inbox_events.id"), nullable=True, index=True,
+        Uuid,
+        ForeignKey("inbox_events.id"),
+        nullable=True,
+        index=True,
     )
     handler_name: Mapped[str] = mapped_column(String, nullable=False)
     handler_version: Mapped[str | None] = mapped_column(String, nullable=True)
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="PENDING",
+        String,
+        nullable=False,
+        server_default="PENDING",
     )
     lease_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     lease_expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     attempts: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="0",
+        Integer,
+        nullable=False,
+        server_default="0",
     )
     last_attempt_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     next_attempt_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     result: Mapped[str | None] = mapped_column(String, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     outbox_event: Mapped[OutboxEvent | None] = relationship(
-        "OutboxEvent", back_populates="handler_executions",
+        "OutboxEvent",
+        back_populates="handler_executions",
         foreign_keys=[outbox_event_id],
     )
     inbox_event: Mapped[InboxEvent | None] = relationship(
-        "InboxEvent", back_populates="handler_executions",
+        "InboxEvent",
+        back_populates="handler_executions",
         foreign_keys=[inbox_event_id],
     )
 
@@ -430,8 +486,7 @@ class JobRun(MutableMixin, Base):
     __table_args__ = (
         UniqueConstraint("job_type", "business_key"),
         CheckConstraint(
-            "state IN ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED', "
-            "'CANCELLED', 'DEAD_LETTER')",
+            "state IN ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'DEAD_LETTER')",
             name="state_allowed",
         ),
     )
@@ -441,29 +496,40 @@ class JobRun(MutableMixin, Base):
     subject_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     business_key: Mapped[str] = mapped_column(String, nullable=False)
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="PENDING",
+        String,
+        nullable=False,
+        server_default="PENDING",
     )
     progress: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     lease_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     attempts: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="0",
+        Integer,
+        nullable=False,
+        server_default="0",
     )
     next_attempt_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     result: Mapped[str | None] = mapped_column(String, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     finished_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     authorization_user_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("users.id"), nullable=True, index=True,
+        Uuid,
+        ForeignKey("users.id"),
+        nullable=True,
+        index=True,
     )
     authorization_security_version: Mapped[int | None] = mapped_column(
-        Integer, nullable=True,
+        Integer,
+        nullable=True,
     )
 
 
@@ -492,19 +558,25 @@ class ReportSnapshot(MutableMixin, Base):
     report_type: Mapped[str] = mapped_column(String, nullable=False)
     parameters: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     date_basis: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     source_revision: Mapped[str | None] = mapped_column(String, nullable=True)
     freshness_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     is_complete: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default="false",
+        Boolean,
+        nullable=False,
+        server_default="false",
     )
     object_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     report_version: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="1",
+        Integer,
+        nullable=False,
+        server_default="1",
     )
 
 
@@ -537,22 +609,30 @@ class FinancialPeriod(MutableMixin, Base):
     )
 
     period_start: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
     period_end: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="OPEN",
+        String,
+        nullable=False,
+        server_default="OPEN",
     )
     closed_source_revision: Mapped[str | None] = mapped_column(
-        String, nullable=True,
+        String,
+        nullable=True,
     )
     closed_by: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("users.id"), nullable=True,
+        Uuid,
+        ForeignKey("users.id"),
+        nullable=True,
     )
     closed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
 
 
@@ -565,34 +645,74 @@ class ExportJob(MutableMixin, Base):
     __tablename__ = "export_jobs"
     __table_args__ = (
         CheckConstraint(
-            "state IN ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED', "
-            "'EXPIRED', 'CANCELLED')",
+            "state IN ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED', 'EXPIRED', 'CANCELLED')",
             name="state_allowed",
         ),
     )
 
     requester_user_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("users.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("users.id"),
+        nullable=False,
+        index=True,
     )
     export_type: Mapped[str] = mapped_column(String, nullable=False)
+    business_key: Mapped[str | None] = mapped_column(String, nullable=True, unique=True)
+    output_format: Mapped[str] = mapped_column(String, nullable=False, server_default="CSV")
     filters: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     authorization_scope_snapshot: Mapped[dict | None] = mapped_column(
-        JSONB, nullable=True,
+        JSONB,
+        nullable=True,
     )
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="PENDING",
+        String,
+        nullable=False,
+        server_default="PENDING",
     )
     progress: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     errors: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     object_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     checksum: Mapped[str | None] = mapped_column(String, nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
+
+
+class DownloadAccess(MutableMixin, Base):
+    """Hashed, expiring capability for one private document or export."""
+
+    __tablename__ = "download_accesses"
+    __table_args__ = (
+        UniqueConstraint("token_hash"),
+        CheckConstraint(
+            "(document_id IS NOT NULL) != (export_job_id IS NOT NULL)",
+            name="exactly_one_resource",
+        ),
+    )
+
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("documents.id"), nullable=True, index=True
+    )
+    export_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("export_jobs.id"), nullable=True, index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String, nullable=False)
+    requester_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id"), nullable=True, index=True
+    )
+    source_order_grant_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("order_access_grants.id"), nullable=True
+    )
+    authorization_security_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 __all__ = [
     "AuditEvent",
+    "DownloadAccess",
     "ExportJob",
     "FinancialPeriod",
     "HandlerExecution",

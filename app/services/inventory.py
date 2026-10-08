@@ -317,6 +317,12 @@ async def receive_stock(
             reason=reference,
         )
     await session.flush()
+    if was_empty:
+        from app.services.engagement import queue_restock_notifications
+
+        await queue_restock_notifications(
+            session, variant_id=variant_id, source_event_id=receipt.id
+        )
     return receipt
 
 
@@ -470,6 +476,12 @@ async def adjust_stock(
         reason=reason.strip(),
     )
     await session.flush()
+    if bucket == "SELLABLE" and quantity_delta > 0:
+        from app.services.engagement import queue_restock_notifications
+
+        await queue_restock_notifications(
+            session, variant_id=variant_id, source_event_id=movement.id
+        )
     return movement
 
 
@@ -720,6 +732,12 @@ async def receive_transfer(
         reason=reason.strip() if reason else None,
     )
     await session.flush()
+    if destination_was_empty:
+        from app.services.engagement import queue_restock_notifications
+
+        await queue_restock_notifications(
+            session, variant_id=dispatch.variant_id, source_event_id=movement.id
+        )
     return movement
 
 

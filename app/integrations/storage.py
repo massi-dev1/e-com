@@ -64,3 +64,18 @@ class TestPrivateObjectStorage:
                 503,
                 retryable=True,
             )
+
+
+_test_storage = TestPrivateObjectStorage()
+
+
+def private_object_storage() -> PrivateObjectStorage:
+    """Return the configured private adapter; production stays gated."""
+    if settings.storage_mode in {"test", "manual"}:
+        return _test_storage
+    raise AppError(
+        ErrorCode.DEPENDENCY_UNAVAILABLE,
+        "Private object storage is not configured.",
+        503,
+        retryable=True,
+    )

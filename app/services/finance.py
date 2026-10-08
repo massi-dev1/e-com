@@ -462,6 +462,85 @@ async def allocate_ad_spend(
     }
 
 
+async def allocate_cost_source(
+    session: AsyncSession,
+    *,
+    source_type: str,
+    source_id: uuid.UUID,
+    expected_version: int,
+    allocations: list[dict],
+    method: str,
+) -> dict:
+    """Versioned allocation for an evidenced expense or ad-spend pool."""
+    if source_type == "AD_SPEND":
+        source = await session.scalar(
+            select(AdSpend).where(AdSpend.id == source_id).with_for_update()
+        )
+        source_filter = CostAllocation.ad_spend_id == source_id
+        source_values = {"ad_spend_id": source_id}
+    elif source_type == "EXPENSE":
+        source = await session.scalar(
+            select(Expense).where(Expense.id == source_id).with_for_update()
+        )
+        source_filter = CostAllocation.expense_id == source_id
+        source_values = {"expense_id": source_id}
+    else:
+        raise AppError(ErrorCode.VALIDATION_ERROR, "Cost source type is invalid.", 422)
+    if source is None:
+        raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "Cost source was not found.", 404)
+    if source.version != expected_version:
+        raise AppError(
+            ErrorCode.VERSION_CONFLICT,
+            "The cost source has changed.",
+            409,
+            current_version=source.version,
+        )
+    existing_total = int(
+        await session.scalar(
+            select(func.coalesce(func.sum(CostAllocation.amount_minor), 0)).where(source_filter)
+        )
+        or 0
+    )
+    requested = sum(int(item["amount_minor"]) for item in allocations)
+    if requested <= 0 or existing_total + requested > source.amount_minor:
+        raise AppError("COST_ALLOCATION_EXCEEDED", "Cost allocation exceeds the source pool.", 409)
+    next_version = (
+        int(
+            await session.scalar(
+                select(func.coalesce(func.max(CostAllocation.allocation_version), 0)).where(
+                    source_filter
+                )
+            )
+            or 0
+        )
+        + 1
+    )
+    for item in allocations:
+        if not (item.get("order_id") or item.get("order_line_id")):
+            raise AppError(ErrorCode.VALIDATION_ERROR, "Cost allocation target is required.", 422)
+        session.add(
+            CostAllocation(
+                **source_values,
+                order_id=item.get("order_id"),
+                order_line_id=item.get("order_line_id"),
+                amount_minor=int(item["amount_minor"]),
+                method=method,
+                allocation_version=next_version,
+            )
+        )
+    await session.flush()
+    allocated = existing_total + requested
+    return {
+        "source_type": source_type,
+        "source_id": str(source.id),
+        "source_amount_minor": source.amount_minor,
+        "allocated_minor": allocated,
+        "unallocated_minor": source.amount_minor - allocated,
+        "currency": source.currency,
+        "allocation_version": next_version,
+    }
+
+
 def validate_journal_lines(lines: list[JournalLineDraft]) -> str:
     if not lines:
         raise ValueError("journal requires at least one line")
@@ -759,6 +838,16 @@ async def record_cod_collection(
             else "OVERPAID"
             if collected > order.grand_total_minor
             else "PARTIALLY_PAID"
+        )
+        from app.services.documents import issue_collection_confirmation
+
+        await issue_collection_confirmation(
+            session,
+            order=order,
+            source_type="COD_COLLECTION",
+            source_id=row.id,
+            amount_minor=row.amount_minor,
+            evidence_ref=row.provider_ref or row.evidence_ref,
         )
     enqueue_event(
         session,
@@ -1602,6 +1691,18 @@ async def record_manual_payment(session: AsyncSession, *, body) -> CustomerPayme
                 else "OVERPAID"
                 if received > order.grand_total_minor
                 else "PARTIALLY_PAID"
+            )
+            from app.services.documents import issue_collection_confirmation
+
+            await issue_collection_confirmation(
+                session,
+                order=order,
+                source_type="MANUAL_PAYMENT",
+                source_id=payment.id,
+                amount_minor=sum(
+                    item.amount_minor for item in body.allocations if item.order_id == order.id
+                ),
+                evidence_ref=payment.external_ref or payment.evidence_ref,
             )
     enqueue_event(
         session,

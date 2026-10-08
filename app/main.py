@@ -57,6 +57,7 @@ app.add_middleware(
         "Content-Type",
         "Idempotency-Key",
         "X-CSRF-Token",
+        "X-Order-Access-Token",
         "X-Request-ID",
     ],
     expose_headers=["X-CSRF-Token", "X-Request-ID", "X-Process-Time-Ms"],

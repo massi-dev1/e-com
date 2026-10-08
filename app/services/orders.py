@@ -67,7 +67,7 @@ from app.models.orders_shipping import (
 )
 from app.schemas.orders import AmendmentRequest, CheckoutRequest
 from app.security import generate_token, hash_token
-from app.services import idempotency, staff
+from app.services import engagement, idempotency, staff
 from app.services.checkout import largest_remainder
 
 
@@ -750,6 +750,8 @@ async def submit_checkout(
                     "return.create",
                     "return.read",
                     "return.handover",
+                    "document.read",
+                    "document.download",
                 ],
                 expires_at=now + timedelta(days=settings.order_access_ttl_days),
             )
@@ -776,6 +778,22 @@ async def submit_checkout(
         issued_at=now,
     )
     db.add(document)
+    marketing_consent = await engagement.current_consent(
+        db, subject_type="CUSTOMER", subject_id=customer.id, purpose="MARKETING"
+    )
+    await engagement.create_marketing_event(
+        db,
+        event_name="Purchase",
+        event_id=f"quote:{quote.id}",
+        subject_type="CUSTOMER",
+        subject_id=customer.id,
+        quote_id=quote.id,
+        order_id=order.id,
+        source="SERVER",
+        consent_ref=(str(marketing_consent.id) if marketing_consent
+                     and marketing_consent.action == "GRANT" else None),
+        payload={"currency": order.currency, "value_minor": order.grand_total_minor},
+    )
     db.add_all(
         [
             OrderEvent(
