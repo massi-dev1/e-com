@@ -4,7 +4,7 @@ Tables: accounts, journal_entries, journal_lines, customer_payments,
         payment_allocations, cod_collections, courier_charges,
         settlement_batches, settlement_lines, remittances,
         remittance_allocations, credit_notes, credit_lines,
-        refund_obligations, refund_payments, store_credit_entries,
+        refund_previews, refund_obligations, refund_payments, store_credit_entries,
         expenses, ad_spend, cost_allocations.
 Spec reference: §9 — Finance and operational ledger.
 """
@@ -80,11 +80,15 @@ class Account(MutableMixin, Base):
     counterparty_type: Mapped[str | None] = mapped_column(String, nullable=True)
     counterparty_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="ACTIVE",
+        String,
+        nullable=False,
+        server_default="ACTIVE",
     )
 
     journal_lines: Mapped[list[JournalLine]] = relationship(
-        "JournalLine", back_populates="account", passive_deletes=True,
+        "JournalLine",
+        back_populates="account",
+        passive_deletes=True,
     )
 
 
@@ -122,23 +126,31 @@ class JournalEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     business_event_key: Mapped[str] = mapped_column(String, nullable=False)
     effective_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
     posted_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="DRAFT",
+        String,
+        nullable=False,
+        server_default="DRAFT",
     )
     reversal_of_entry_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("journal_entries.id"), nullable=True,
+        Uuid,
+        ForeignKey("journal_entries.id"),
+        nullable=True,
     )
     source_type: Mapped[str | None] = mapped_column(String, nullable=True)
     source_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     lines: Mapped[list[JournalLine]] = relationship(
-        "JournalLine", back_populates="journal_entry", passive_deletes=True,
+        "JournalLine",
+        back_populates="journal_entry",
+        passive_deletes=True,
     )
 
 
@@ -152,8 +164,7 @@ class JournalLine(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "journal_lines"
     __table_args__ = (
         CheckConstraint(
-            "(debit_minor >= 0 AND credit_minor = 0) OR "
-            "(debit_minor = 0 AND credit_minor >= 0)",
+            "(debit_minor >= 0 AND credit_minor = 0) OR (debit_minor = 0 AND credit_minor >= 0)",
             name="one_side_positive",
         ),
         CheckConstraint(
@@ -163,42 +174,62 @@ class JournalLine(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         currency_check(),
         Index(
             "ix_journal_lines_account_entry",
-            "account_id", "journal_entry_id",
+            "account_id",
+            "journal_entry_id",
         ),
     )
 
     journal_entry_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("journal_entries.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("journal_entries.id"),
+        nullable=False,
+        index=True,
     )
     account_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("accounts.id"), nullable=False,
+        Uuid,
+        ForeignKey("accounts.id"),
+        nullable=False,
     )
     debit_minor: Mapped[int] = mapped_column(
-        BigInteger, nullable=False, server_default="0",
+        BigInteger,
+        nullable=False,
+        server_default="0",
     )
     credit_minor: Mapped[int] = mapped_column(
-        BigInteger, nullable=False, server_default="0",
+        BigInteger,
+        nullable=False,
+        server_default="0",
     )
     currency: Mapped[str] = currency_column()
     # Source dimensions for reconciliation
     order_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("orders.id"), nullable=True,
+        Uuid,
+        ForeignKey("orders.id"),
+        nullable=True,
     )
     order_line_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("order_lines.id"), nullable=True,
+        Uuid,
+        ForeignKey("order_lines.id"),
+        nullable=True,
     )
     shipment_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("shipments.id"), nullable=True,
+        Uuid,
+        ForeignKey("shipments.id"),
+        nullable=True,
     )
     return_case_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("return_cases.id"), nullable=True,
+        Uuid,
+        ForeignKey("return_cases.id"),
+        nullable=True,
     )
 
     journal_entry: Mapped[JournalEntry] = relationship(
-        "JournalEntry", back_populates="lines",
+        "JournalEntry",
+        back_populates="lines",
     )
     account: Mapped[Account] = relationship(
-        "Account", back_populates="journal_lines",
+        "Account",
+        back_populates="journal_lines",
     )
 
 
@@ -228,23 +259,32 @@ class CustomerPayment(MutableMixin, Base):
         ),
         Index(
             "uq_customer_payments_external_account",
-            "provider", "provider_account_ref", "external_ref",
+            "provider",
+            "provider_account_ref",
+            "external_ref",
             unique=True,
             postgresql_where="external_ref IS NOT NULL AND provider_account_ref IS NOT NULL",
         ),
         Index(
             "uq_customer_payments_external_default_account",
-            "provider", "external_ref",
+            "provider",
+            "external_ref",
             unique=True,
             postgresql_where="external_ref IS NOT NULL AND provider_account_ref IS NULL",
         ),
     )
 
     customer_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("customers.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("customers.id"),
+        nullable=False,
+        index=True,
     )
     order_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("orders.id"), nullable=True, index=True,
+        Uuid,
+        ForeignKey("orders.id"),
+        nullable=True,
+        index=True,
     )
     method: Mapped[str] = mapped_column(String, nullable=False)
     provider: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -252,16 +292,21 @@ class CustomerPayment(MutableMixin, Base):
     amount_minor: Mapped[int] = money_column("amount_minor")
     currency: Mapped[str] = currency_column()
     received_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
     external_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     evidence_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="PENDING",
+        String,
+        nullable=False,
+        server_default="PENDING",
     )
 
     allocations: Mapped[list[PaymentAllocation]] = relationship(
-        "PaymentAllocation", back_populates="payment", passive_deletes=True,
+        "PaymentAllocation",
+        back_populates="payment",
+        passive_deletes=True,
     )
 
 
@@ -283,16 +328,23 @@ class PaymentAllocation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     payment_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("customer_payments.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("customer_payments.id"),
+        nullable=False,
+        index=True,
     )
     order_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("orders.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("orders.id"),
+        nullable=False,
+        index=True,
     )
     charge_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     amount_minor: Mapped[int] = money_column("amount_minor")
 
     payment: Mapped[CustomerPayment] = relationship(
-        "CustomerPayment", back_populates="allocations",
+        "CustomerPayment",
+        back_populates="allocations",
     )
 
 
@@ -313,22 +365,30 @@ class CodCollection(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         currency_check(),
         Index(
             "uq_cod_collections_provider_evidence",
-            "courier_account_id", "provider_ref",
+            "courier_account_id",
+            "provider_ref",
             unique=True,
             postgresql_where="provider_ref IS NOT NULL",
         ),
     )
 
     shipment_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("shipments.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("shipments.id"),
+        nullable=False,
+        index=True,
     )
     courier_account_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("courier_accounts.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("courier_accounts.id"),
+        nullable=False,
+        index=True,
     )
     amount_minor: Mapped[int] = money_column("amount_minor")
     currency: Mapped[str] = currency_column()
     collected_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
     evidence_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     provider_ref: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -345,28 +405,38 @@ class CourierCharge(MutableMixin, Base):
         currency_check(),
         Index(
             "uq_courier_charges_actual_source",
-            "courier_account_id", "source_ref",
+            "courier_account_id",
+            "source_ref",
             unique=True,
             postgresql_where="estimate_or_actual = 'ACTUAL' AND source_ref IS NOT NULL",
         ),
     )
 
     courier_account_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("courier_accounts.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("courier_accounts.id"),
+        nullable=False,
+        index=True,
     )
     shipment_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("shipments.id"), nullable=True, index=True,
+        Uuid,
+        ForeignKey("shipments.id"),
+        nullable=True,
+        index=True,
     )
     fee_type: Mapped[str] = mapped_column(String, nullable=False)
     amount_minor: Mapped[int] = money_column("amount_minor")
     tax_minor: Mapped[int] = mapped_column(
-        BigInteger, nullable=False, server_default="0",
+        BigInteger,
+        nullable=False,
+        server_default="0",
     )
     currency: Mapped[str] = currency_column()
     estimate_or_actual: Mapped[str] = mapped_column(String, nullable=False)
     source_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     effective_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
 
 
@@ -392,23 +462,32 @@ class SettlementBatch(MutableMixin, Base):
     )
 
     courier_account_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("courier_accounts.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("courier_accounts.id"),
+        nullable=False,
+        index=True,
     )
     statement_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     statement_hash: Mapped[str] = mapped_column(String, nullable=False)
     period_start: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
     period_end: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="IMPORTED",
+        String,
+        nullable=False,
+        server_default="IMPORTED",
     )
     import_metadata: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
     lines: Mapped[list[SettlementLine]] = relationship(
-        "SettlementLine", back_populates="batch", passive_deletes=True,
+        "SettlementLine",
+        back_populates="batch",
+        passive_deletes=True,
     )
 
 
@@ -435,19 +514,81 @@ class SettlementLine(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     settlement_batch_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("settlement_batches.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("settlement_batches.id"),
+        nullable=False,
+        index=True,
     )
     component_type: Mapped[str] = mapped_column(String, nullable=False)
     component_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     signed_amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency: Mapped[str] = currency_column()
     match_state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="UNMATCHED",
+        String,
+        nullable=False,
+        server_default="UNMATCHED",
     )
 
     batch: Mapped[SettlementBatch] = relationship(
-        "SettlementBatch", back_populates="lines",
+        "SettlementBatch",
+        back_populates="lines",
     )
+
+
+class SettlementMatch(AppendOnlyMixin, Base):
+    """Immutable allocation of a statement component to an evidenced source."""
+
+    __tablename__ = "settlement_matches"
+    __table_args__ = (
+        UniqueConstraint("settlement_line_id"),
+        UniqueConstraint("target_type", "target_id"),
+        UniqueConstraint("business_key"),
+        CheckConstraint("amount_minor > 0", name="amount_positive"),
+        currency_check(),
+    )
+
+    settlement_line_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("settlement_lines.id"),
+        nullable=False,
+        index=True,
+    )
+    target_type: Mapped[str] = mapped_column(String, nullable=False)
+    target_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    amount_minor: Mapped[int] = money_column("amount_minor")
+    currency: Mapped[str] = currency_column()
+    business_key: Mapped[str] = mapped_column(String, nullable=False)
+    actor_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+
+
+class SettlementDiscrepancy(MutableMixin, Base):
+    """An evidenced settlement mismatch that must not be silently netted."""
+
+    __tablename__ = "settlement_discrepancies"
+    __table_args__ = (
+        UniqueConstraint("business_key"),
+        CheckConstraint("amount_minor <> 0", name="amount_nonzero"),
+        CheckConstraint("state IN ('OPEN', 'RESOLVED')", name="state_allowed"),
+        currency_check(),
+    )
+
+    settlement_batch_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("settlement_batches.id"),
+        nullable=False,
+        index=True,
+    )
+    amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    currency: Mapped[str] = currency_column()
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence_ref: Mapped[str | None] = mapped_column(String, nullable=True)
+    state: Mapped[str] = mapped_column(String, nullable=False, server_default="OPEN")
+    business_key: Mapped[str] = mapped_column(String, nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Remittance(MutableMixin, Base):
@@ -466,28 +607,44 @@ class Remittance(MutableMixin, Base):
         currency_check(),
         Index(
             "uq_remittances_external_ref",
-            "courier_account_id", "external_ref",
+            "courier_account_id",
+            "external_ref",
             unique=True,
             postgresql_where="external_ref IS NOT NULL",
+        ),
+        Index(
+            "uq_remittances_bank_ref",
+            "courier_account_id",
+            "bank_ref",
+            unique=True,
+            postgresql_where="bank_ref IS NOT NULL",
         ),
     )
 
     courier_account_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("courier_accounts.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("courier_accounts.id"),
+        nullable=False,
+        index=True,
     )
     amount_minor: Mapped[int] = money_column("amount_minor")
     currency: Mapped[str] = currency_column()
     bank_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     external_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     received_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="EXPECTED",
+        String,
+        nullable=False,
+        server_default="EXPECTED",
     )
 
     allocations: Mapped[list[RemittanceAllocation]] = relationship(
-        "RemittanceAllocation", back_populates="remittance", passive_deletes=True,
+        "RemittanceAllocation",
+        back_populates="remittance",
+        passive_deletes=True,
     )
 
 
@@ -519,24 +676,67 @@ class RemittanceAllocation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     remittance_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("remittances.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("remittances.id"),
+        nullable=False,
+        index=True,
     )
     settlement_batch_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("settlement_batches.id"), nullable=True,
+        Uuid,
+        ForeignKey("settlement_batches.id"),
+        nullable=True,
     )
     settlement_line_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("settlement_lines.id"), nullable=True,
+        Uuid,
+        ForeignKey("settlement_lines.id"),
+        nullable=True,
     )
     amount_minor: Mapped[int] = money_column("amount_minor")
 
     remittance: Mapped[Remittance] = relationship(
-        "Remittance", back_populates="allocations",
+        "Remittance",
+        back_populates="allocations",
     )
 
 
 # ===================================================================
 # CREDITS & REFUNDS
 # ===================================================================
+
+
+class RefundPreview(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Immutable itemized refund calculation awaiting approval."""
+
+    __tablename__ = "refund_previews"
+    __table_args__ = (
+        UniqueConstraint("business_key"),
+        CheckConstraint("total_minor >= 0", name="total_nonnegative"),
+        currency_check(),
+    )
+
+    customer_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("customers.id"),
+        nullable=False,
+        index=True,
+    )
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("orders.id"),
+        nullable=False,
+        index=True,
+    )
+    return_case_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("return_cases.id"),
+        nullable=True,
+        index=True,
+    )
+    calculation: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    total_minor: Mapped[int] = money_column("total_minor")
+    currency: Mapped[str] = currency_column()
+    business_key: Mapped[str] = mapped_column(String, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class CreditNote(MutableMixin, Base):
@@ -555,31 +755,46 @@ class CreditNote(MutableMixin, Base):
     )
 
     order_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("orders.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("orders.id"),
+        nullable=False,
+        index=True,
     )
     return_case_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("return_cases.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("return_cases.id"),
+        nullable=False,
+        index=True,
     )
     net_total_minor: Mapped[int] = money_column("net_total_minor")
     tax_total_minor: Mapped[int] = mapped_column(
-        BigInteger, nullable=False, server_default="0",
+        BigInteger,
+        nullable=False,
+        server_default="0",
     )
     gross_total_minor: Mapped[int] = money_column("gross_total_minor")
     currency: Mapped[str] = currency_column()
     legal_basis: Mapped[str | None] = mapped_column(String, nullable=True)
     tax_basis: Mapped[str | None] = mapped_column(String, nullable=True)
     approver_user_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("users.id"), nullable=True,
+        Uuid,
+        ForeignKey("users.id"),
+        nullable=True,
     )
     approved_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="DRAFT",
+        String,
+        nullable=False,
+        server_default="DRAFT",
     )
 
     credit_lines: Mapped[list[CreditLine]] = relationship(
-        "CreditLine", back_populates="credit_note", passive_deletes=True,
+        "CreditLine",
+        back_populates="credit_note",
+        passive_deletes=True,
     )
 
 
@@ -602,21 +817,29 @@ class CreditLine(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     credit_note_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("credit_notes.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("credit_notes.id"),
+        nullable=False,
+        index=True,
     )
     order_line_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("order_lines.id"), nullable=True,
+        Uuid,
+        ForeignKey("order_lines.id"),
+        nullable=True,
     )
     charge_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     net_amount_minor: Mapped[int] = money_column("net_amount_minor")
     tax_amount_minor: Mapped[int] = mapped_column(
-        BigInteger, nullable=False, server_default="0",
+        BigInteger,
+        nullable=False,
+        server_default="0",
     )
     gross_amount_minor: Mapped[int] = money_column("gross_amount_minor")
 
     credit_note: Mapped[CreditNote] = relationship(
-        "CreditNote", back_populates="credit_lines",
+        "CreditNote",
+        back_populates="credit_lines",
     )
 
 
@@ -644,29 +867,50 @@ class RefundObligation(MutableMixin, Base):
     )
 
     customer_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("customers.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("customers.id"),
+        nullable=False,
+        index=True,
     )
     return_case_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("return_cases.id"), nullable=True, index=True,
+        Uuid,
+        ForeignKey("return_cases.id"),
+        nullable=True,
+        index=True,
     )
     order_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("orders.id"), nullable=True, index=True,
+        Uuid,
+        ForeignKey("orders.id"),
+        nullable=True,
+        index=True,
     )
     source_credit_note_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("credit_notes.id"), nullable=True,
+        Uuid,
+        ForeignKey("credit_notes.id"),
+        nullable=True,
+    )
+    refund_preview_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("refund_previews.id"),
+        nullable=True,
     )
     source_type: Mapped[str | None] = mapped_column(String, nullable=True)
     due_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     approved_minor: Mapped[int] = money_column("approved_minor")
     currency: Mapped[str] = currency_column()
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="NOT_STARTED",
+        String,
+        nullable=False,
+        server_default="NOT_STARTED",
     )
 
     payments: Mapped[list[RefundPayment]] = relationship(
-        "RefundPayment", back_populates="obligation", passive_deletes=True,
+        "RefundPayment",
+        back_populates="obligation",
+        passive_deletes=True,
     )
 
 
@@ -693,36 +937,46 @@ class RefundPayment(MutableMixin, Base):
         ),
         Index(
             "uq_refund_payments_provider_ref",
-            "method", "provider_ref",
+            "method",
+            "provider_ref",
             unique=True,
             postgresql_where="provider_ref IS NOT NULL",
         ),
     )
 
     refund_obligation_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("refund_obligations.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("refund_obligations.id"),
+        nullable=False,
+        index=True,
     )
     method: Mapped[str] = mapped_column(String, nullable=False)
     encrypted_destination_ref: Mapped[str | None] = mapped_column(
-        String, nullable=True,
+        String,
+        nullable=True,
     )
     amount_minor: Mapped[int] = money_column("amount_minor")
     currency: Mapped[str] = currency_column()
     provider_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     evidence_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="PENDING",
+        String,
+        nullable=False,
+        server_default="PENDING",
     )
     operation_identity: Mapped[str] = mapped_column(String, nullable=False)
     submitted_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
 
     obligation: Mapped[RefundObligation] = relationship(
-        "RefundObligation", back_populates="payments",
+        "RefundObligation",
+        back_populates="payments",
     )
 
 
@@ -740,7 +994,10 @@ class StoreCreditEntry(AppendOnlyMixin, Base):
     )
 
     customer_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("customers.id"), nullable=False, index=True,
+        Uuid,
+        ForeignKey("customers.id"),
+        nullable=False,
+        index=True,
     )
     source_type: Mapped[str | None] = mapped_column(String, nullable=True)
     source_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
@@ -748,7 +1005,8 @@ class StoreCreditEntry(AppendOnlyMixin, Base):
     signed_amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency: Mapped[str] = currency_column()
     expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
 
 
@@ -783,7 +1041,8 @@ class Expense(MutableMixin, Base):
         ),
         Index(
             "uq_expenses_actual_source",
-            "source_type", "source_ref",
+            "source_type",
+            "source_ref",
             unique=True,
             postgresql_where="actual_state = 'ACTUAL' AND source_ref IS NOT NULL",
         ),
@@ -794,23 +1053,31 @@ class Expense(MutableMixin, Base):
     source_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     amount_minor: Mapped[int] = money_column("amount_minor")
     tax_minor: Mapped[int] = mapped_column(
-        BigInteger, nullable=False, server_default="0",
+        BigInteger,
+        nullable=False,
+        server_default="0",
     )
     tax_recoverable_minor: Mapped[int | None] = mapped_column(
-        BigInteger, nullable=True,
+        BigInteger,
+        nullable=True,
     )
     currency: Mapped[str] = currency_column()
     period_start: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     period_end: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     effective_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
     actual_state: Mapped[str] = mapped_column(
-        String, nullable=False, server_default="ESTIMATED",
+        String,
+        nullable=False,
+        server_default="ESTIMATED",
     )
 
 
@@ -829,10 +1096,12 @@ class AdSpend(MutableMixin, Base):
     source: Mapped[str] = mapped_column(String, nullable=False)
     campaign_ref: Mapped[str | None] = mapped_column(String, nullable=True)
     period_start: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
     period_end: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
+        DateTime(timezone=True),
+        nullable=False,
     )
     amount_minor: Mapped[int] = money_column("amount_minor")
     currency: Mapped[str] = currency_column()
@@ -860,21 +1129,34 @@ class CostAllocation(MutableMixin, Base):
     )
 
     expense_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("expenses.id"), nullable=True, index=True,
+        Uuid,
+        ForeignKey("expenses.id"),
+        nullable=True,
+        index=True,
     )
     ad_spend_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("ad_spend.id"), nullable=True, index=True,
+        Uuid,
+        ForeignKey("ad_spend.id"),
+        nullable=True,
+        index=True,
     )
     order_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("orders.id"), nullable=True, index=True,
+        Uuid,
+        ForeignKey("orders.id"),
+        nullable=True,
+        index=True,
     )
     order_line_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("order_lines.id"), nullable=True,
+        Uuid,
+        ForeignKey("order_lines.id"),
+        nullable=True,
     )
     amount_minor: Mapped[int] = money_column("amount_minor")
     method: Mapped[str | None] = mapped_column(String, nullable=True)
     allocation_version: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="1",
+        Integer,
+        nullable=False,
+        server_default="1",
     )
 
 
@@ -893,9 +1175,12 @@ __all__ = [
     "PaymentAllocation",
     "RefundObligation",
     "RefundPayment",
+    "RefundPreview",
     "Remittance",
     "RemittanceAllocation",
     "SettlementBatch",
+    "SettlementDiscrepancy",
     "SettlementLine",
+    "SettlementMatch",
     "StoreCreditEntry",
 ]

@@ -26,6 +26,8 @@ from app.models.orders_shipping import (
     ShipmentEvent,
     ShipmentItem,
 )
+from app.models.returns import CourierClaim
+from app.services import rewards_risk
 
 TRACKING_STATES = {
     "READY",
@@ -240,9 +242,7 @@ async def process_booking(
     adapter_override: CourierAdapter | None = None,
 ) -> tuple[Shipment, CourierOperation]:
     operation = await db.scalar(
-        select(CourierOperation)
-        .where(CourierOperation.id == operation_id)
-        .with_for_update()
+        select(CourierOperation).where(CourierOperation.id == operation_id).with_for_update()
     )
     if operation is None or operation.shipment_id is None:
         raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "Courier operation was not found.", 404)
@@ -298,9 +298,7 @@ async def reconcile_operation(
     shipment_id: UUID,
     expected_version: int,
 ) -> tuple[Shipment, CourierOperation]:
-    shipment = await db.scalar(
-        select(Shipment).where(Shipment.id == shipment_id).with_for_update()
-    )
+    shipment = await db.scalar(select(Shipment).where(Shipment.id == shipment_id).with_for_update())
     if shipment is None:
         raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "Shipment was not found.", 404)
     if shipment.version != expected_version:
@@ -344,9 +342,7 @@ async def handover_shipment(
     evidence_ref: str | None,
     actor_user_id: UUID,
 ) -> Shipment:
-    shipment = await db.scalar(
-        select(Shipment).where(Shipment.id == shipment_id).with_for_update()
-    )
+    shipment = await db.scalar(select(Shipment).where(Shipment.id == shipment_id).with_for_update())
     if shipment is None:
         raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "Shipment was not found.", 404)
     if shipment.version != expected_version:
@@ -383,9 +379,7 @@ async def handover_shipment(
     location_id = UUID((shipment.request_snapshot or {})["location_id"])
     items = list(
         (
-            await db.scalars(
-                select(ShipmentItem).where(ShipmentItem.shipment_id == shipment.id)
-            )
+            await db.scalars(select(ShipmentItem).where(ShipmentItem.shipment_id == shipment.id))
         ).all()
     )
     for item in sorted(items, key=lambda row: str(row.order_line_id)):
@@ -453,9 +447,7 @@ async def handover_shipment(
     shipment.handed_over_at = utcnow()
     shipment.last_tracking_at = shipment.handed_over_at
     total_lines = await db.scalar(
-        select(func.coalesce(func.sum(OrderLine.quantity), 0)).where(
-            OrderLine.order_id == order.id
-        )
+        select(func.coalesce(func.sum(OrderLine.quantity), 0)).where(OrderLine.order_id == order.id)
     )
     dispatched = await db.scalar(
         select(func.coalesce(func.sum(OrderAllocation.quantity), 0))
@@ -501,9 +493,7 @@ async def cancel_shipment(
     reason: str | None,
     actor_user_id: UUID,
 ) -> tuple[Shipment, CourierOperation]:
-    shipment = await db.scalar(
-        select(Shipment).where(Shipment.id == shipment_id).with_for_update()
-    )
+    shipment = await db.scalar(select(Shipment).where(Shipment.id == shipment_id).with_for_update())
     if shipment is None:
         raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "Shipment was not found.", 404)
     if shipment.version != expected_version:
@@ -553,9 +543,7 @@ async def process_cancellation(
     db: AsyncSession, *, operation_id: UUID
 ) -> tuple[Shipment, CourierOperation]:
     operation = await db.scalar(
-        select(CourierOperation)
-        .where(CourierOperation.id == operation_id)
-        .with_for_update()
+        select(CourierOperation).where(CourierOperation.id == operation_id).with_for_update()
     )
     shipment = await db.scalar(
         select(Shipment).where(Shipment.id == operation.shipment_id).with_for_update()
@@ -590,6 +578,14 @@ async def apply_tracking_result(
     event_key: str,
     raw_ref: str | None,
 ) -> ShipmentEvent:
+    existing_event = await db.scalar(
+        select(ShipmentEvent).where(
+            ShipmentEvent.courier_account_id == account.id,
+            ShipmentEvent.provider_event_key == event_key,
+        )
+    )
+    if existing_event is not None:
+        return existing_event
     shipment = await db.scalar(
         select(Shipment)
         .where(
@@ -622,8 +618,244 @@ async def apply_tracking_result(
             shipment.physical_state = normalized
         if shipment.last_tracking_at is None or result.occurred_at > shipment.last_tracking_at:
             shipment.last_tracking_at = result.occurred_at
+        if normalized in {"DELIVERED", "REFUSED", "RTO_RECEIVED", "LOST", "DAMAGED"}:
+            await _apply_terminal_outcome(
+                db,
+                shipment=shipment,
+                normalized=normalized,
+                raw_evidence=result.raw_evidence,
+                event_key=event_key,
+                occurred_at=result.occurred_at,
+            )
     await db.flush()
     return event
+
+
+async def _apply_terminal_outcome(
+    db: AsyncSession,
+    *,
+    shipment: Shipment,
+    normalized: str,
+    raw_evidence: dict,
+    event_key: str,
+    occurred_at,
+) -> None:
+    """Apply per-line physical effects exactly once from an authenticated event."""
+    order = await db.get(Order, shipment.order_id, with_for_update=True)
+    items = list(
+        (
+            await db.scalars(
+                select(ShipmentItem)
+                .where(ShipmentItem.shipment_id == shipment.id)
+                .order_by(ShipmentItem.order_line_id)
+                .with_for_update()
+            )
+        ).all()
+    )
+    supplied = raw_evidence.get("line_outcomes") or []
+    quantities = {
+        str(row["order_line_id"]): int(row["quantity"])
+        for row in supplied
+        if isinstance(row, dict) and row.get("order_line_id") and row.get("quantity") is not None
+    }
+    field_by_state = {
+        "DELIVERED": "delivered_qty",
+        "REFUSED": "refused_qty",
+        "RTO_RECEIVED": "rto_received_qty",
+        "LOST": "lost_qty",
+        "DAMAGED": "damaged_qty",
+    }
+    target_field = field_by_state[normalized]
+    location_raw = (shipment.request_snapshot or {}).get("location_id")
+    location_id = UUID(location_raw) if location_raw else None
+    delivered_lines: dict[UUID, int] = {}
+    for item in items:
+        wanted = quantities.get(str(item.order_line_id), item.quantity if not supplied else 0)
+        current_terminal_total = sum(
+            (
+                item.delivered_qty,
+                item.rto_received_qty,
+                item.lost_qty,
+                item.damaged_qty,
+            )
+        )
+        current_target = getattr(item, target_field)
+        delta = wanted - current_target
+        if delta <= 0:
+            continue
+        if normalized == "REFUSED":
+            if wanted > item.quantity:
+                raise AppError("SHIPMENT_QUANTITY_CONFLICT", "Refusal exceeds quantity.", 409)
+        elif current_terminal_total + delta > item.quantity:
+            raise AppError("SHIPMENT_QUANTITY_CONFLICT", "Shipment outcomes exceed quantity.", 409)
+        setattr(item, target_field, wanted)
+        line = await db.get(OrderLine, item.order_line_id)
+        if line is None or line.variant_id is None:
+            continue
+        balance = None
+        if location_id is not None:
+            balance = await db.scalar(
+                select(StockBalance)
+                .where(
+                    StockBalance.variant_id == line.variant_id,
+                    StockBalance.location_id == location_id,
+                )
+                .with_for_update()
+            )
+        if normalized == "DELIVERED":
+            delivered_lines[line.id] = delivered_lines.get(line.id, 0) + delta
+            if balance is None or balance.in_transit < delta:
+                raise RuntimeError("in-transit stock invariant violated")
+            balance.in_transit -= delta
+            db.add(
+                InventoryMovement(
+                    occurred_at=occurred_at,
+                    variant_id=line.variant_id,
+                    from_location_id=location_id,
+                    to_location_id=None,
+                    from_bucket="IN_TRANSIT",
+                    to_bucket="DELIVERED_COGS",
+                    quantity=delta,
+                    cost_minor=(item.issue_cost_minor * delta // item.quantity)
+                    if item.issue_cost_minor is not None
+                    else None,
+                    currency=shipment.currency,
+                    source_type="SHIPMENT_DELIVERY",
+                    source_id=shipment.id,
+                    reason=raw_evidence.get("evidence_ref"),
+                    business_key=f"shipment:{shipment.id}:event:{event_key}:line:{line.id}:delivered",
+                )
+            )
+        elif normalized == "RTO_RECEIVED":
+            if balance is None or balance.in_transit < delta:
+                raise RuntimeError("in-transit stock invariant violated")
+            balance.in_transit -= delta
+            balance.quarantine += delta
+            db.add(
+                InventoryMovement(
+                    occurred_at=occurred_at,
+                    variant_id=line.variant_id,
+                    from_location_id=None,
+                    to_location_id=location_id,
+                    from_bucket="IN_TRANSIT",
+                    to_bucket="QUARANTINE",
+                    quantity=delta,
+                    cost_minor=(item.issue_cost_minor * delta // item.quantity)
+                    if item.issue_cost_minor is not None
+                    else None,
+                    currency=shipment.currency,
+                    source_type="SHIPMENT_RTO_RECEIPT",
+                    source_id=shipment.id,
+                    reason=raw_evidence.get("evidence_ref"),
+                    business_key=f"shipment:{shipment.id}:event:{event_key}:line:{line.id}:rto",
+                )
+            )
+        elif normalized in {"LOST", "DAMAGED"}:
+            if balance is None or balance.in_transit < delta:
+                raise RuntimeError("in-transit stock invariant violated")
+            balance.in_transit -= delta
+            db.add(
+                InventoryMovement(
+                    occurred_at=occurred_at,
+                    variant_id=line.variant_id,
+                    from_location_id=location_id,
+                    to_location_id=None,
+                    from_bucket="IN_TRANSIT",
+                    to_bucket=f"{normalized}_CLAIM_PENDING",
+                    quantity=delta,
+                    cost_minor=(item.issue_cost_minor * delta // item.quantity)
+                    if item.issue_cost_minor is not None
+                    else None,
+                    currency=shipment.currency,
+                    source_type=f"SHIPMENT_{normalized}",
+                    source_id=shipment.id,
+                    reason=raw_evidence.get("evidence_ref"),
+                    business_key=f"shipment:{shipment.id}:event:{event_key}:line:{line.id}:{normalized.lower()}",
+                )
+            )
+            existing_claim = await db.scalar(
+                select(CourierClaim).where(
+                    CourierClaim.shipment_id == shipment.id,
+                    CourierClaim.reason == normalized,
+                    CourierClaim.status.not_in(["REJECTED", "CLOSED"]),
+                )
+            )
+            if existing_claim is None:
+                cost = (
+                    item.issue_cost_minor * delta // item.quantity
+                    if item.issue_cost_minor is not None
+                    else 0
+                )
+                db.add(
+                    CourierClaim(
+                        shipment_id=shipment.id,
+                        reason=normalized,
+                        evidence_ref=raw_evidence.get("evidence_ref"),
+                        claimed_amount_minor=cost,
+                        currency=shipment.currency,
+                        status="DRAFT",
+                    )
+                )
+    all_items = list(
+        (
+            await db.scalars(
+                select(ShipmentItem)
+                .join(Shipment, Shipment.id == ShipmentItem.shipment_id)
+                .where(Shipment.order_id == order.id)
+            )
+        ).all()
+    )
+    total = int(
+        await db.scalar(
+            select(func.coalesce(func.sum(OrderLine.quantity), 0)).where(
+                OrderLine.order_id == order.id
+            )
+        )
+        or 0
+    )
+    delivered = sum(item.delivered_qty for item in all_items)
+    refused = sum(item.refused_qty for item in all_items)
+    resolved_other = sum(
+        item.rto_received_qty + item.lost_qty + item.damaged_qty for item in all_items
+    )
+    if all_items and delivered == total:
+        order.fulfillment_projection = "DELIVERED"
+    elif all_items and delivered > 0 and delivered + resolved_other >= total:
+        order.fulfillment_projection = "RESOLVED_MIXED"
+    elif all_items and delivered > 0:
+        order.fulfillment_projection = "PARTIALLY_DELIVERED"
+    elif all_items and refused >= total:
+        order.fulfillment_projection = "REFUSED"
+    elif all_items and resolved_other >= total:
+        order.fulfillment_projection = "FAILED"
+    if normalized == "DELIVERED":
+        shipment.delivered_at = occurred_at
+        await rewards_risk.activate_delivered_rewards(
+            db,
+            customer_id=order.customer_id,
+            order_id=order.id,
+            delivered_line_quantities=delivered_lines,
+            source_key=f"shipment:{shipment.id}:event:{event_key}",
+            reward_policy=(order.policy_snapshot or {}).get("rewards"),
+        )
+    elif normalized == "REFUSED":
+        await rewards_risk.record_refusal_signal(
+            db,
+            customer_id=order.customer_id,
+            order_id=order.id,
+            shipment_id=shipment.id,
+            evidence_ref=raw_evidence.get("evidence_ref"),
+        )
+    enqueue_event(
+        db,
+        EventEnvelope(
+            event_type=f"shipment.{normalized.lower()}",
+            aggregate_type="shipment",
+            aggregate_id=shipment.id,
+            aggregate_version=shipment.version,
+            payload={"order_id": str(order.id), "event_key": event_key},
+        ),
+    )
 
 
 __all__ = [

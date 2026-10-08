@@ -156,9 +156,7 @@ class TestCourierAdapter(ManualCourierAdapter):
             "request_key": str(command.get("request_key", "test")),
         }
 
-    async def create_shipment(
-        self, command: dict[str, Any], operation_key: str
-    ) -> CourierResult:
+    async def create_shipment(self, command: dict[str, Any], operation_key: str) -> CourierResult:
         existing = self._operations.get(operation_key)
         if existing is not None:
             return existing
@@ -199,7 +197,11 @@ class TestCourierAdapter(ManualCourierAdapter):
             external_ref=str(parsed["external_ref"]),
             state=str(parsed["status"]),
             occurred_at=datetime.fromisoformat(parsed["occurred_at"]),
-            raw_evidence={"event_id": parsed.get("event_id")},
+            raw_evidence={
+                "event_id": parsed.get("event_id"),
+                "line_outcomes": parsed.get("line_outcomes"),
+                "evidence_ref": parsed.get("evidence_ref"),
+            },
         )
 
 

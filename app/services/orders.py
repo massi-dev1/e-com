@@ -93,9 +93,7 @@ def _quote_canonical(quote: CheckoutQuote) -> dict:
 
 
 def _assert_quote_signature(quote: CheckoutQuote) -> None:
-    encoded = json.dumps(
-        _quote_canonical(quote), sort_keys=True, separators=(",", ":")
-    ).encode()
+    encoded = json.dumps(_quote_canonical(quote), sort_keys=True, separators=(",", ":")).encode()
     expected_hash = hashlib.sha256(encoded).hexdigest()
     expected_signature = hmac.new(
         settings.session_secret.get_secret_value().encode(), encoded, hashlib.sha256
@@ -550,9 +548,7 @@ async def submit_checkout(
         if body.verification_proof_id is None:
             raise AppError("OTP_REQUIRED", "Guest checkout requires fresh verification.", 403)
         guest = await db.scalar(
-            select(GuestSession)
-            .where(GuestSession.id == guest_session_id)
-            .with_for_update()
+            select(GuestSession).where(GuestSession.id == guest_session_id).with_for_update()
         )
         if guest is None:
             raise AppError(ErrorCode.AUTH_REQUIRED, "Guest session is invalid.", 401)
@@ -638,10 +634,7 @@ async def submit_checkout(
     order_lines_by_cart_line: dict[UUID, OrderLine] = {}
     tax_allocations = largest_remainder(
         quote.tax_total_minor,
-        [
-            (item["line_id"], item["line_total_minor"])
-            for item in quote.line_snapshot["items"]
-        ],
+        [(item["line_id"], item["line_total_minor"]) for item in quote.line_snapshot["items"]],
     )
     for item in quote.line_snapshot["items"]:
         variant = await db.get(Variant, UUID(item["variant_id"]))
@@ -695,8 +688,7 @@ async def submit_checkout(
                 coupon_id=coupon.id,
                 order_id=order.id,
                 discount_allocation={
-                    item["line_id"]: item["discount_minor"]
-                    for item in quote.line_snapshot["items"]
+                    item["line_id"]: item["discount_minor"] for item in quote.line_snapshot["items"]
                 },
                 state="CONSUMED",
             )
@@ -704,9 +696,7 @@ async def submit_checkout(
 
     if user_id is not None:
         reward = await db.scalar(
-            select(RewardAccount)
-            .where(RewardAccount.customer_id == customer.id)
-            .with_for_update()
+            select(RewardAccount).where(RewardAccount.customer_id == customer.id).with_for_update()
         )
         if reward is None:
             reward = RewardAccount(customer_id=customer.id)
@@ -753,7 +743,14 @@ async def submit_checkout(
                 order_id=order.id,
                 guest_session_id=guest_session_id,
                 token_hash=hash_token(access_token),
-                scopes=["order.read", "order.cancel", "tracking.exchange"],
+                scopes=[
+                    "order.read",
+                    "order.cancel",
+                    "tracking.exchange",
+                    "return.create",
+                    "return.read",
+                    "return.handover",
+                ],
                 expires_at=now + timedelta(days=settings.order_access_ttl_days),
             )
         )
@@ -1072,8 +1069,7 @@ async def request_cancellation(
                 409,
             )
         full = all(
-            previously_cancelled.get(line.id, 0)
-            + requested_by_line.get(line.id, 0)
+            previously_cancelled.get(line.id, 0) + requested_by_line.get(line.id, 0)
             == line.quantity
             for line in lines
         )
@@ -1104,6 +1100,7 @@ async def request_cancellation(
                 ).all()
             )
             for reward in pending_rewards:
+                reward.state = "CANCELLED"
                 db.add(
                     RewardEntry(
                         occurred_at=utcnow(),
@@ -1361,9 +1358,7 @@ async def transition_order(
                     if balance.variant_id != line.variant_id or needed <= 0:
                         continue
                     available = (
-                        balance.sellable_on_hand
-                        - balance.cart_held
-                        - balance.order_allocated
+                        balance.sellable_on_hand - balance.cart_held - balance.order_allocated
                     )
                     take = min(needed, available)
                     if take <= 0:
@@ -1393,9 +1388,7 @@ async def transition_order(
                         by_line[line.id].append(existing)
                     needed -= take
                 stock_missing = stock_missing or needed > 0
-            order.decision_state = (
-                "STOCK_RECHECK_REQUIRED" if stock_missing else "CONFIRMED"
-            )
+            order.decision_state = "STOCK_RECHECK_REQUIRED" if stock_missing else "CONFIRMED"
             if not stock_missing:
                 order.confirmed_at = utcnow()
         else:
@@ -1616,9 +1609,7 @@ async def amend_order(
         line_weights.append((str(line.id), line.net_amount_minor))
     accepted_quote = await db.get(CheckoutQuote, order.accepted_quote_id)
     tax_config_id = (accepted_quote.configuration_versions or {}).get("tax")
-    tax_config = (
-        await db.get(ConfigurationVersion, UUID(tax_config_id)) if tax_config_id else None
-    )
+    tax_config = await db.get(ConfigurationVersion, UUID(tax_config_id)) if tax_config_id else None
     tax_rate = Decimal(str((tax_config.payload if tax_config else {}).get("rate", "0")))
     new_tax = int(
         (Decimal(new_items_total - new_discount) * tax_rate).quantize(
